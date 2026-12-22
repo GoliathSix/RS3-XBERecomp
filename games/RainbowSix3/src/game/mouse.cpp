@@ -296,10 +296,18 @@ void PadLookPerSecond(uint8_t* base, uint32_t controller) {
     }
 }
 
+void PadSlowdown(uint8_t* base);  // sway.cpp
+
 X86_EXTERN_FUNC(__imp__sub_0016CC20);
 X86_FUNC(sub_0016CC20) {
     uint32_t viewport = ctx.ecx, reset = X86_MEM32(ctx.esp + 4);
+    PadSlowdown(base);
     __imp__sub_0016CC20(ctx, base);
+    if (static bool said = false; !said) {
+        said = true;
+        uint32_t own = X86_MEM32(0x4DF730);
+        LOGR("mouse: the game's stick dead zone %.3f, in use %.3f", own ? X86_MEMF32(own + 0x258) : 0.0f, X86_MEMF32(viewport + 0x488));
+    }
     if (reset) return;
     uint32_t client = X86_MEM32(viewport + kClient);
     uint32_t list = client ? X86_MEM32(client + kViewports) : 0;

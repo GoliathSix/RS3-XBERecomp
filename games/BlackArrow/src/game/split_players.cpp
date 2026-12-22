@@ -217,19 +217,10 @@ uint32_t Spectate(uint8_t* base) {
     Write(base, f.p, kSize, c);
     return players;
 }
-// R6PlayerController.ShowWeapon: "m_bShowFPWeapon = !(... split screen ...)" becomes "= true"
-void ShowWeapons(uint8_t* base) {
-    Script f = Find(base, "R6PlayerController", "ShowWeapon");
-    if (!At(base, f, 58, 0, {0x14, 0x2D, 0x01, -1, -1, -1, -1, 0x84}) || !At(base, f, 58, 56, {0x04, 0x0B})) return;
-    Code8 c;
-    c.Copy(base, f.p, 7).Put({0x27, 0x04, 0x0B});
-    Write(base, f.p, 58, c);
-}
 void Scripts(X86Context& ctx, uint8_t* base) {
     PutBack(base);
     if (!X86_MEM32(split::kOn)) return;
     uint32_t players = Spectate(base);
-    ShowWeapons(base);
     Wide(ctx, base, "R6XboxReticule", "SetIdentificationReticule", 0x86, false);
     Wide(ctx, base, "R6InteractionCircumstantialAction", "PostRender", 0x83, true);
     if (!g_quad) return;

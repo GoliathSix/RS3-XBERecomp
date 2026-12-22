@@ -344,6 +344,7 @@ bool TakeMouse(float& dx, float& dy) {
 }
 
 void SetGameMenu(bool menu) { g_game_menu = menu; }
+bool InGameMenu() { return g_game_menu.load(); }
 
 int64_t NowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();

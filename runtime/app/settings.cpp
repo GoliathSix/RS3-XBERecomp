@@ -27,7 +27,7 @@ namespace {
 
 const char* kModes[] = {"fullscreen", "borderless", "windowed"};
 
-std::filesystem::path File() { return SharedDir() / kGame.settings; }
+std::filesystem::path File() { return SettingsFile(); }
 
 // "Move Forward" as move_forward
 std::string KeySlug(const char* name) {
@@ -77,6 +77,20 @@ void LoadPlayers(const toml::table& t, std::array<PlayerDevices, kPlayers>& play
 }
 
 }  // namespace
+
+std::filesystem::path SettingsFile() {
+    static const std::filesystem::path file = [] {
+        std::filesystem::path dir = SharedDir();
+        if (kGame.launcher && dir == ExeDir()) {
+            auto games = dir.parent_path().parent_path().parent_path().parent_path();
+            auto project = games / std::filesystem::path(kGame.launcher).stem();
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(project / "launcher.cpp", ec)) dir = project;
+        }
+        return dir / kGame.settings;
+    }();
+    return file;
+}
 
 Settings& Get() {
     static Settings s;
@@ -164,9 +178,18 @@ void Load() {
     s.aim_mode = std::min(t["aim_mode"].value_or(s.aim_mode), 1u);
     s.walk_speed_mode = std::min(t["walk_speed_mode"].value_or(s.walk_speed_mode), 1u);
     s.vibration = t["vibration"].value_or(s.vibration);
+    s.pad_aim_assist = t["pad_aim_assist"].value_or(s.pad_aim_assist);
+    s.pad_aim_slow = t["pad_aim_slow"].value_or(s.pad_aim_slow);
+    s.pad_aim_follow = t["pad_aim_follow"].value_or(s.pad_aim_follow);
+    s.pad_aim_head = t["pad_aim_head"].value_or(s.pad_aim_head);
+    s.pad_aim_strength = std::clamp(t["pad_aim_strength"].value_or(s.pad_aim_strength), 10u, 100u);
+    s.pad_left_zone = std::min(t["pad_left_zone"].value_or(s.pad_left_zone), 60u);  // 0 the game's own
+    s.pad_right_zone = std::min(t["pad_right_zone"].value_or(s.pad_right_zone), 60u);
     s.pad_invert_x = t["pad_invert_x"].value_or(s.pad_invert_x);
     s.pad_invert_y = t["pad_invert_y"].value_or(s.pad_invert_y);
-    LoadPlayers(t, s.players);
+    // a game without Input Devices keeps the defaults: a launcher's other game (split screen) may have the controller on
+    // player 2, and this one has no menu to put it back (user, 2026-12-22)
+    if (kGame.input_devices) LoadPlayers(t, s.players);
     if (const toml::table* keys = t["keys"].as_table()) {
         for (size_t i = 0; i < kGame.key_actions.size(); i++) {
             const toml::array* a = (*keys)[KeySlug(kGame.key_actions[i].name)].as_array();
@@ -241,6 +264,13 @@ toml::table Table() {
                   {"aim_mode", int64_t(s.aim_mode)},
                   {"walk_speed_mode", int64_t(s.walk_speed_mode)},
                   {"vibration", s.vibration},
+                  {"pad_aim_assist", s.pad_aim_assist},
+                  {"pad_aim_slow", s.pad_aim_slow},
+                  {"pad_aim_follow", s.pad_aim_follow},
+                  {"pad_aim_head", s.pad_aim_head},
+                  {"pad_aim_strength", int64_t(s.pad_aim_strength)},
+                  {"pad_left_zone", int64_t(s.pad_left_zone)},
+                  {"pad_right_zone", int64_t(s.pad_right_zone)},
                   {"pad_invert_x", s.pad_invert_x},
                   {"pad_invert_y", s.pad_invert_y},
                   {"custom_textures", s.custom_textures},
@@ -257,7 +287,8 @@ toml::table Table() {
         if (kGame.values[i].toggle) t.insert(kGame.values[i].key, s.values[i] > 0.5f);
         else t.insert(kGame.values[i].key, double(s.values[i]));
     }
-    for (int i = 0; i < kPlayers; i++) t.insert(PlayerKey(i), DevicesName(s.players[size_t(i)]));
+    if (kGame.input_devices)  // else left in the file as they are (Save)
+        for (int i = 0; i < kPlayers; i++) t.insert(PlayerKey(i), DevicesName(s.players[size_t(i)]));
     if (!kGame.key_actions.empty()) {
         toml::table keys;
         for (size_t i = 0; i < kGame.key_actions.size() && i < s.keys.size(); i++)
@@ -294,7 +325,7 @@ void LogSettings() {
     std::ostringstream text;
     text << Table();
     std::istringstream lines(text.str());
-    LOGR("Settings:");
+    LOGR("Settings%s:", SettingsFile().parent_path() == ExeDir() ? "" : " (one file for the launcher's games)");
     for (std::string line; std::getline(lines, line);)
         if (!line.empty()) LOGR("  %s", line.c_str());
 }

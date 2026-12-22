@@ -29,6 +29,8 @@
 #include "gpu/screen2d.h"
 #include "gpu/texturedumper.h"
 #include "kernel/memory.h"
+#include "split_screen.h"
+#include "xdk/d3d8.h"
 #include "xdk/hle.h"
 
 namespace {
@@ -54,7 +56,7 @@ const char* const kKnown[] = {
     "m_bPeekingLeft", "StandPeekRWalkFront", "StandPeekRWalkRight", "StandPeekLWalkFront", "StandPeekLWalkRight",
     "CrouchPeekRWalkFront", "CrouchPeekRWalkRight", "CrouchPeekLWalkFront", "CrouchPeekLWalkRight", "Physics", "bRun",
     "m_InteractionInventory", "m_fReloadTimer", "m_bShowMenu", "m_rRotationOffset",
-    "aTurnJoystick", "aLookUpJoystick"};
+    "aTurnJoystick", "aLookUpJoystick", "m_bShowFPWeapon", "m_bHelmetCameraOn", "EngineWeapon", "m_ScopeTexture"};
 
 const std::vector<uint32_t>& NameIndexes(uint8_t* base, const char* text) {
     static std::unordered_map<std::string, std::vector<uint32_t>> cache;
@@ -308,10 +310,176 @@ void PadLookPerSecond(uint8_t* base, uint32_t controller, int view) {  // view: 
     }
 }
 
+// First person weapons in split screen (user, 2026-12-22). The game loads each player's hands and weapon there too but
+// does not draw them: the draw (0x1A7B00, for each player's own viewport by m_iViewportIndex) asks the controller's
+// script, ShouldDrawWeapon (this thunk, esi the controller), which gives m_bShowFPWeapon, and ShowWeapon() sets that
+// to "not split screen" (its only writer; xboxdynamic.umd has the source). It is set back on before the question, so
+// the script's own "no weapon for the dead" stays, and reloading is told by the gun, not the HUD's progress bar
+// (Reloading's Tick reads the same flag). widescreen.cpp gives the gun its shape in the half height view
+// The overlay's Split Screen Weapons (game_info.cpp's .values): off, both weapons and scopes are as the
+// game has them, not drawn
+constexpr uint32_t kSplitScreen = 0x5A7E2C;  // the game's own "split screen is on"
+bool SplitScreen();                          // freelook.cpp
+bool SplitWeapons() {
+    static const size_t at = [] {
+        size_t i = 0;
+        while (i < app::kGame.values.size() && std::strcmp(app::kGame.values[i].key, "split_screen_weapons")) i++;
+        return i;
+    }();
+    return app::Value(at) > 0.5f;
+}
+
+X86_EXTERN_FUNC(__imp__sub_0009A680);
+X86_FUNC(sub_0009A680) {
+    static uint32_t at = 0, mask = 0;
+    static int tries = 0, told = 0;
+    uint32_t controller = ctx.esi;
+    if (!mask && tries < 5 && Readable(controller, 0x700)) {
+        tries++;
+        if (!BoolBit(base, controller, "m_bShowFPWeapon", at, mask)) mask = 0;
+        LOGR("rs3ba: m_bShowFPWeapon +0x%X bit %08X%s", at, mask, mask ? "" : " (not found)");
+    }
+    if (mask) {
+        bool on = X86_MEM32(controller + at) & mask, want = on;
+        if (SplitWeapons()) want = true;
+        else if (X86_MEM32(kSplitScreen) || SplitScreen()) want = false;
+        if (want != on) {
+            X86_MEM32(controller + at) ^= mask;
+            if (told++ < 12)
+                LOGR("rs3ba: split screen: first person weapon %s for player %u", want ? "on" : "off", X86_MEM32(controller + 0x448) + 1);
+        }
+    }
+    __imp__sub_0009A680(ctx, base);
+}
+
+X86_EXTERN_FUNC(sub_0045A230);  // D3DDevice_SetViewport
+
+// Scopes in split screen (user, 2026-12-22). 0x33AAB0 finishes a player's view (the render interface in ecx, the
+// viewport at +0xA0) and draws the scope's picture over it when its flags (+0x46D4) have 0x40 and a picture is at
+// +0xB0. Both come from the level (m_bScopeVisionActive, m_pScopeMaskTexture), one for the whole game and set for
+// player 1 alone, and the view's setup clears the flag in split screen (0x2AFC08). So for this call both are set from
+// the view's own player: zoomed (m_bHelmetCameraOn) with a weapon that has a scope's picture (m_ScopeTexture)
+namespace {
+constexpr uint32_t kViewFlags = 0x46D4, kViewMask = 0xB0, kViewOf = 0xA0, kScopeFlag = 0x40;
+uint32_t g_scope_view = 0;  // the viewport whose scope is being drawn
+bool g_area_moved = false;   // the drawing area was set to that view's (its own before: g_area)
+uint32_t g_area[4] = {};
+void SetArea(X86Context& ctx, uint8_t* base, const uint32_t v[4]) {
+    X86Context keep = ctx;
+    ctx.esp -= 24;  // D3DVIEWPORT8: x, y, width, height, near, far
+    uint32_t p = ctx.esp;
+    for (uint32_t i = 0; i < 4; i++) X86_MEM32(p + 4 * i) = v[i];
+    X86_MEMF32(p + 16) = 0.0f;
+    X86_MEMF32(p + 20) = 1.0f;
+    X86_PUSH32(p);
+    X86_PUSH32(0x33E288);
+    sub_0045A230(ctx, base);
+    ctx = keep;
+}
+
+uint32_t ScopePicture(uint8_t* base, uint32_t controller) {
+    static uint32_t zoom_at = 0, zoom_mask = 0, pawn_at = 0, weapon_at = 0, picture_at = 0;
+    static int tries = 0;
+    if (!Readable(controller, 0x700)) return 0;
+    if (!zoom_mask) {
+        if (tries >= 5) return 0;
+        tries++;
+        if (!BoolBit(base, controller, "m_bHelmetCameraOn", zoom_at, zoom_mask)) zoom_mask = 0;
+        pawn_at = Offset(base, controller, "Pawn");
+        LOGR("scopes: m_bHelmetCameraOn +0x%X bit %08X, Pawn +0x%X", zoom_at, zoom_mask, pawn_at);
+        if (!zoom_mask) return 0;
+    }
+    if (!pawn_at || !(X86_MEM32(controller + zoom_at) & zoom_mask)) return 0;
+    uint32_t pawn = X86_MEM32(controller + pawn_at);
+    if (!Readable(pawn, 0x500)) return 0;
+    static int weapon_tries = 0;
+    if (!weapon_at && weapon_tries < 5) {
+        weapon_tries++;
+        weapon_at = Offset(base, pawn, "EngineWeapon");
+        LOGR("scopes: EngineWeapon +0x%X", weapon_at);
+    }
+    uint32_t weapon = weapon_at ? X86_MEM32(pawn + weapon_at) : 0;
+    if (!Readable(weapon, 0x500)) return 0;
+    static int picture_tries = 0;
+    if (!picture_at && picture_tries < 5) {
+        picture_tries++;
+        picture_at = Offset(base, weapon, "m_ScopeTexture");
+        LOGR("scopes: m_ScopeTexture +0x%X", picture_at);
+    }
+    uint32_t picture = picture_at ? X86_MEM32(weapon + picture_at) : 0;
+    return Readable(picture, 0x100) ? picture : 0;
+}
+}  // namespace
+
+X86_EXTERN_FUNC(__imp__sub_0033AAB0);
+X86_FUNC(sub_0033AAB0) {
+    uint32_t ri = ctx.ecx;
+    if (static bool once = false; !once) {  // the places read below, checked once a run (the title screen has a view too)
+        once = true;
+        uint32_t v = X86_MEM32(ri + kViewOf), c = Readable(v, 0x100) ? X86_MEM32(v + kActor) : 0;
+        LOGR("scopes: view %08X at %u,%u %ux%u, controller %08X, flags %08X, split screen %u, option %d", v, X86_MEM32(v + 0xA8),
+             X86_MEM32(v + 0xAC), X86_MEM32(v + 0x90), X86_MEM32(v + 0x94), c, X86_MEM32(ri + kViewFlags),
+             X86_MEM32(kSplitScreen), int(SplitWeapons()));
+    }
+    uint32_t view = X86_MEM32(kSplitScreen) && SplitWeapons() ? X86_MEM32(ri + kViewOf) : 0;
+    uint32_t controller = Readable(view, 0x100) ? X86_MEM32(view + kActor) : 0;
+    uint32_t picture = controller ? ScopePicture(base, controller) : 0;
+    static uint32_t was[4] = {};
+    if (controller && Readable(controller, 0x700)) {
+        uint32_t player = X86_MEM32(controller + 0x448) & 3;
+        static int told = 0;
+        if (picture != was[player] && told++ < 40)
+            LOGR("scopes: player %u: picture %08X (view %08X at %u,%u %ux%u)", player + 1, picture, view, X86_MEM32(view + 0xA8),
+                 X86_MEM32(view + 0xAC), X86_MEM32(view + 0x90), X86_MEM32(view + 0x94));
+        was[player] = picture;
+    }
+    if (!picture) {
+        __imp__sub_0033AAB0(ctx, base);
+        return;
+    }
+    uint32_t flag = X86_MEM32(ri + kViewFlags) & kScopeFlag, mask = X86_MEM32(ri + kViewMask);
+    X86_MEM32(ri + kViewFlags) |= kScopeFlag;
+    X86_MEM32(ri + kViewMask) = picture;
+    g_scope_view = view;
+    __imp__sub_0033AAB0(ctx, base);
+    g_scope_view = 0;
+    if (g_area_moved) SetArea(ctx, base, g_area);
+    g_area_moved = false;
+    X86_MEM32(ri + kViewFlags) = (X86_MEM32(ri + kViewFlags) & ~kScopeFlag) | flag;
+    X86_MEM32(ri + kViewMask) = mask;
+}
+
+// the scope's picture being set up in that call (0x33E288): it fills the drawing area, which has to be this player's
+// part of the screen
+X86_EXTERN_FUNC(__imp__sub_00334CC0);
+X86_FUNC(sub_00334CC0) {
+    if (g_scope_view && X86_MEM32(ctx.esp) == 0x33E28D) {
+        uint32_t v[4], want[4] = {X86_MEM32(g_scope_view + 0xA8), X86_MEM32(g_scope_view + 0xAC), X86_MEM32(g_scope_view + 0x90),
+                                  X86_MEM32(g_scope_view + 0x94)};
+        d3d::CurrentViewport(v);
+        static int told = 0;
+        if (told++ < 6)
+            LOGR("scopes: drawn over %u,%u %ux%u, the view %u,%u %ux%u", v[0], v[1], v[2], v[3], want[0], want[1], want[2], want[3]);
+        if (std::memcmp(v, want, sizeof v) && want[2] && want[3]) {
+            std::memcpy(g_area, v, sizeof v);
+            g_area_moved = true;
+            SetArea(ctx, base, want);
+        }
+    }
+    __imp__sub_00334CC0(ctx, base);
+}
+void PadSlowdown(uint8_t* base, uint32_t viewport);  // sway.cpp
+
 X86_EXTERN_FUNC(__imp__sub_001A5260);
 X86_FUNC(sub_001A5260) {
     uint32_t viewport = ctx.ecx, reset = X86_MEM32(ctx.esp + 4);
+    PadSlowdown(base, viewport);
     __imp__sub_001A5260(ctx, base);
+    if (static bool said = false; !said) {
+        said = true;
+        uint32_t own = X86_MEM32(0x5A7D78);
+        LOGR("mouse: the game's stick dead zone %.3f, in use %.3f", own ? X86_MEMF32(own + 0x268) : 0.0f, X86_MEMF32(viewport + 0x120));
+    }
     if (reset) return;
     uint32_t client = X86_MEM32(viewport + kClient);
     uint32_t list = client ? X86_MEM32(client + kViewports) : 0;
@@ -459,8 +627,13 @@ X86_FUNC(sub_001A5260) {
     static bool made = (AddOverlayMakers(), true);  // overlays.cpp: the scope remade round for each wide shape
     (void)made;
     // overlays.cpp: the scope image for the frame's shape on, the others off
-    const char* scope = ScopeGroup(app::Widescreen(), app::WideAspect());
-    for (const char* g : {"scope16x9", "scope16x10", "scope21x9", "scope32x9"})
+    // (split screen: a view above the other is twice as wide for its height, one beside the other half as wide, and a
+    // quarter has the frame's shape)
+    bool halves = count == 2;
+    float view_shape = (app::Widescreen() ? app::WideAspect() : 4.0f / 3) * (halves ? (split::g_side ? 0.5f : 2) : 1);
+    const char* scope = ScopeGroup(app::Widescreen() || halves, view_shape);
+    for (const char* g : {"scope16x9", "scope16x10", "scope21x9", "scope32x9", "scope8x3", "scope16x5", "scope42x9", "scope64x9",
+                          "scope2x3", "scope4x5", "scope8x9", "scope32x27"})
         gpu::texturedumper::SetPackGroup(g, scope && std::strcmp(scope, g) == 0);
 
     // movement.cpp: the keys walk at the game's lowest step, the pawn's walking speeds scaled to the speed wanted

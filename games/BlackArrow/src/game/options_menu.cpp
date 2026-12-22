@@ -1,4 +1,4 @@
-﻿// The recomp settings in the game's own Options menu (user, 2026-12-18; HANDOFF "In-game settings menus"): the Options
+// The recomp settings in the game's own Options menu (user, 2026-12-18; HANDOFF "In-game settings menus"): the Options
 // page's Xbox Live button (nothing behind it offline) opens RECOMP SETTINGS, pages of option rows in the game's own
 // style, each value chosen from the game's own popup list, as its Input / Video / Sound options are.
 //
@@ -324,8 +324,27 @@ std::vector<Section> BuildSections() {
     controller.rows.push_back(Toggle("VIBRATION", &Settings::vibration));
     controller.rows.push_back(Toggle("INVERT X AXIS", &Settings::pad_invert_x));
     controller.rows.push_back(Toggle("INVERT Y AXIS", &Settings::pad_invert_y));
-    if (g.aim_assist) controller.rows.push_back(Toggle(aim.c_str(), &Settings::aim_assist));
+    if (g.pad_dead_zone > 0) {
+        uint32_t own = uint32_t(std::lround(g.pad_dead_zone * 100));
+        std::vector<Choice> zones{{0, "ORIGINAL (" + std::to_string(own) + "%)"}};
+        for (uint32_t p = 5; p <= 60; p += 5) zones.push_back({p, std::to_string(p) + "%"});
+        controller.rows.push_back(Cycle("LEFT STICK DEADZONE", &Settings::pad_left_zone, zones));
+        controller.rows.push_back(Cycle("RIGHT STICK DEADZONE", &Settings::pad_right_zone, zones));
+    }
     out.push_back(controller);
+
+    // the controller's Auto-Aim and its parts: a page of their own (with the rows above they are more than kMaxRows)
+    if (g.aim_assist) {
+        Section help{"CONTROLLER AIM", {}};
+        help.rows.push_back(Toggle(aim.c_str(), &Settings::pad_aim_assist));
+        help.rows.push_back(Toggle("SLOW DOWN ON TARGET", &Settings::pad_aim_slow));
+        help.rows.push_back(Toggle("FOLLOW WHILE STRAFING", &Settings::pad_aim_follow));
+        help.rows.push_back(Toggle("SHOTS TO THE HEAD", &Settings::pad_aim_head));
+        std::vector<Choice> shares;
+        for (uint32_t p = 10; p <= 100; p += 10) shares.push_back({p, std::to_string(p) + "%"});
+        help.rows.push_back(Cycle("STRENGTH", &Settings::pad_aim_strength, shares));
+        out.push_back(help);
+    }
 
     // the game's own settings (GameInfo::values: RS3's volumes, Reverb, the marks kept, Language), each at the end of
     // the section the overlay lists it in. When a section's game settings don't all fit (kMaxRows), they all go in

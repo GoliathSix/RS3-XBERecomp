@@ -1,4 +1,5 @@
 // controllers through SDL: Xbox, PlayStation and Switch pads read into the console controller's report
+#include "core/dead_zone.h"
 #include "core/input.h"
 
 #include <algorithm>
@@ -114,8 +115,21 @@ Pad ReadSlot(int slot, bool note) {
             // the controller used (a button, a trigger, a stick well off centre): its icons
             bool used = p.buttons != 0;
             for (uint8_t a : p.analog) used = used || a > 30;
-            for (int16_t s : {p.lx, p.ly, p.rx, p.ry}) used = used || s > 12000 || s < -12000;
+            // with a smaller dead zone set, the push that already moves something counts too
+            const app::Settings& set = app::Get();
+            const float zone = app::kGame.pad_dead_zone;
+            auto pushed = [&](int16_t s, uint32_t percent) {
+                int least = zone > 0 && percent ? std::min(12000, int(percent) * 328 + 1000) : 12000;
+                return s > least || s < -least;
+            };
+            used = used || pushed(p.lx, set.pad_left_zone) || pushed(p.ly, set.pad_left_zone) ||
+                   pushed(p.rx, set.pad_right_zone) || pushed(p.ry, set.pad_right_zone);
             if (used && note) NoteInput(true);
+            // the overlay's dead zones, in play (a game's menus read the sticks their own way)
+            if (zone > 0 && !InGameMenu()) {
+                for (int16_t* s : {&p.lx, &p.ly}) *s = DeadZone(*s, set.pad_left_zone, zone);
+                for (int16_t* s : {&p.rx, &p.ry}) *s = DeadZone(*s, set.pad_right_zone, zone);
+            }
             // the overlay's Controller tab: the look stick inverted
             if (app::Get().pad_invert_x) p.rx = int16_t(-1 - p.rx);
             if (app::Get().pad_invert_y) p.ry = int16_t(-1 - p.ry);
