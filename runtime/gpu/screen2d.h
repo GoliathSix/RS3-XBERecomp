@@ -23,6 +23,8 @@ bool Frame3D();
 // a draw through the game's canvas program (GameInfo::canvas_program): its box on the 4:3 canvas (clip space, y up),
 // false when it is not one or its positions are unreadable (texturedumper::DrawnBoxes)
 bool CanvasBox(const State& s, const Assembled& a, float box[4]);
+// the viewport (guest pixels x, y, w, h) of the draw CanvasBox was last asked about; render thread
+const uint32_t* CanvasViewport();
 // the draw about to be classified: its stage 0 texture's key (texturedumper Key, 0 unknown), for GameInfo::canvas_tag
 void SetDrawTexture(uint64_t key);
 // a fixed function orthographic draw's box (clip space, y up, before any placing), from its positions through world x

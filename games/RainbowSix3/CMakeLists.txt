@@ -39,6 +39,6 @@ endif()
 add_xbe_image(RainbowSix3 default.xbe game.toml ${GAME_PARTITIONS} game)
 
 # RS3Launcher.exe: picks Rainbow Six 3 or Black Arrow (games/RS3Launcher), built here as the release's main project
-add_executable(RS3Launcher WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/../RS3Launcher/launcher.cpp ${SDK}/runtime/kernel/disc.cpp)
+add_executable(RS3Launcher WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/../RS3Launcher/launcher.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../RS3Launcher/rs3_maps.cpp ${SDK}/runtime/kernel/disc.cpp)
 target_include_directories(RS3Launcher PRIVATE ${SDK}/runtime)
 target_link_libraries(RS3Launcher PRIVATE xinput shell32 winhttp)

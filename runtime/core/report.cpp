@@ -197,7 +197,7 @@ bool Create() {
             if (e.path().filename().string().rfind(app::kGame.log, 0) == 0) oldest = std::min(oldest, e.last_write_time(ec));
             copied++;
         }
-    fs::path settings = app::SharedDir() / app::kGame.settings;
+    fs::path settings = app::SettingsFile();
     CopyText(settings, work / settings.filename());
 
     // the newest crash dump from these runs (it holds the crashed program's memory, not only the game's: said in the

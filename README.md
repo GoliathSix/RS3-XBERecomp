@@ -10,6 +10,9 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 ## Installation
 
 - Put your game files in the `assets` folder: a disc image (.iso) of each game, or each game's extracted data files in a folder of its own. You can add one game or both.
+- Use these releases of the games. The port was made from them; others, such as the German release, will most likely crash:
+  - `Tom Clancy's Rainbow Six 3 (USA, Europe) (En,Fr,De,Es,It)`
+  - `Tom Clancy's Rainbow Six 3 - Black Arrow (USA, Europe) (En,Fr,De,Es,It)`
 - Run `RS3Launcher.exe` and pick a game. The first start of each game compiles its code for your PC, this only happens once.
 - Recomp settings can be adjusted in the game's own menu (**Options > Recomp Settings**, where the Xbox Live button was) or in the Settings overlay, opened with <kbd>F10</kbd> at any time. Both games share them, saved in `settings.toml` beside the launcher. Key bindings are set in the overlay.
 - Found a bug? Open the Settings overlay (<kbd>F10</kbd>) and click **Bug Report**: it puts a zip with the game's logs, settings and newest crash dump on your Desktop (your Windows user name is taken out of the logs) and opens the project's GitHub issue page. Attach the zip there and say what happened. After a crash, the game offers to make the report itself.
@@ -62,15 +65,24 @@ Both games have the same features unless one is named.
 - **Fire Mode** - <kbd>B</kbd> switches between single shot and automatic.
 - **Command Menu** - Your team's orders work with the mouse and keyboard.
 - **Clickable Menus** - The menus, the loadout and the profile name entry work with the mouse and keyboard.
-- **Auto-Aim** - The game's own aim help, off by default with the mouse and keyboard (a controller plays as on the Xbox).
+- **Auto-Aim** - The game's own aim help, off by default with the mouse and keyboard. A controller has its own setting.
 
 ### Controller
 - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble. The controller plays as on the original Xbox.
+- **Auto-Aim** - The game's aim help for a controller, on as on the Xbox, or off. Its parts can be switched on their own: **Slow Down on Target**, **Follow While Strafing** and **Shots to the Head**, with a **Strength** for the first two.
+- **Left Stick Deadzone** and **Right Stick Deadzone** - How far each stick goes before it does anything, 5% to 60%, or Original (40% in Rainbow Six 3, 35% in Black Arrow).
 - **Vibration** and **Inverted Axes** can be set separately from the mouse. Button prompts switch between keys and controller buttons with whichever you last used.
 
 ### Split Screen (Black Arrow)
+- **Split Screen Players** - Two, three or four players. Three or four get a quarter of the screen each, with their own gear, options and controller.
+- **Split Screen** - Two players' views one above the other, as on the Xbox, or side by side.
 - **Input Devices** - Choose each player's devices in the Controller tab: a controller, the keyboard and mouse, or both.
 - The mouse turns only the keyboard player's view, the prompts show keys for the keyboard player and buttons for the other, and the loadout works with the mouse in the keyboard player's half.
+- **Spectator Camera** - A dead player watches a living one from behind.
+- **Split Screen Weapons** - Shows each player's first-person weapon and scope, which the original leaves out. On by default, under Graphics.
+
+### Rainbow Six 3's Maps in Black Arrow
+- **Rainbow Six 3 maps** in the launcher's bottom right corner adds Rainbow Six 3's fourteen campaign maps to Black Arrow, for Terrorist Hunt and Practice Mission, in split screen too. It needs both games in the `assets` folder and about 3 GB for a copy of Black Arrow with the maps. The same button removes them again.
 
 ### Textures
 Set in `settings.toml` (`custom_textures`, `dump_textures`, `texture_dump_format`).
@@ -79,7 +91,7 @@ Set in `settings.toml` (`custom_textures`, `dump_textures`, `texture_dump_format
 
 ### Miscellaneous
 - **Launcher** - `RS3Launcher.exe` starts either game and remembers the last one picked.
-- **In-Game Settings** - The recomp settings in the game's own Options menu: Options > Recomp Settings, a Section row picking Display, Picture, Graphics, More Graphics, Audio, General, Mouse, Movement or Controller, each value chosen from the game's own list, with a controller or the keyboard and mouse.
+- **In-Game Settings** - The recomp settings in the game's own Options menu: Options > Recomp Settings, a Section row picking Display, Picture, Graphics, More Graphics, Audio, General, Mouse, Movement, Controller or Controller Aim, each value chosen from the game's own list, with a controller or the keyboard and mouse.
 
 ## Known Issues
 

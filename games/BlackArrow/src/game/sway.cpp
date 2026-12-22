@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <unordered_map>
 
 #include "app/app.h"
 #include "core/input.h"
@@ -121,8 +122,18 @@ void CrosshairSize(X86Context& ctx, uint8_t* base) {
 
 X86_FUNC(sub_001A7170) { CrosshairSize(ctx, base); }
 
+// this function places and draws a player's first person weapon: the camera built meanwhile is the weapon's
+namespace {
+bool g_gun_drawing = false;
+}
+bool DrawingGun() { return g_gun_drawing; }  // widescreen.cpp
+
 X86_EXTERN_FUNC(__imp__sub_001A7B00);
 X86_FUNC(sub_001A7B00) {
+    struct Drawing {
+        Drawing() { g_gun_drawing = true; }
+        ~Drawing() { g_gun_drawing = false; }
+    } drawing;
     if (!g_active || !g_viewport) {
         __imp__sub_001A7B00(ctx, base);
         return;
@@ -136,6 +147,102 @@ X86_FUNC(sub_001A7B00) {
     for (int i = 0; i < 4; i++) X86_MEM32(g_viewport + kRawStrafe + 4 * i) = had[i];
 }
 
+// The aim help at the Xbox's strength (user, 2026-12-22: the slowdown far stronger than on the Xbox, a running enemy
+// could not be followed). It was made for a 4:3 picture and 30 frames a second:
+// - the slowdown reads how near the seen enemies are to the crosshair, across the 640 wide picture: none from 180
+//   pixels, down to a tenth of the turn at the middle. A wide view (widescreen.cpp) puts an enemy at the same angle
+//   nearer the middle (16:9: 0.75), so it slowed more and from further off. Its 1/180 (0x555920, used by it alone)
+//   is set to the view's share, and the two test areas by the crosshair (180 and 32 pixels each side) narrowed alike;
+// - the strafe pull (0x2848DF) moves the view 0.175 of the way to the enemy (and 0.005 to one side) each frame, with
+//   no time in it: three times the pull at 90. Its turn is cut to the frame's share of a thirtieth of a second
+float ViewShare();  // widescreen.cpp
+X86_EXTERN_FUNC(sub_0045ACE0);
+
+namespace {
+constexpr uint32_t kNearScale = 0x555920;  // 1 / 180
+constexpr float kPull = 0.175f;             // m_fAimStrafeStickiness
+float g_pulled = 0;                         // degrees since the last log line
+float g_turn = 1;                           // the slowdown asked for last: the share of the turn kept
+
+// the controller's strength (the overlay): the share of the Xbox's slowdown and strafe pull
+float HelpShare() { return float(app::Get().pad_aim_strength) / 100.0f; }
+
+bool AimHelp() { return input::UsingPad() ? app::Get().pad_aim_assist : app::Get().aim_assist; }
+
+// a test area narrowed for its test: the rect set again, then put back (the pass uses it for every pawn)
+void NarrowTest(X86Context& ctx, uint8_t* base, uint32_t rect) {
+    float share = ViewShare();
+    if (share > 0.99f && share < 1.01f) return;
+    uint32_t left = X86_MEM32(rect), right = X86_MEM32(rect + 8);
+    float middle = float(left + right) / 2, half = std::clamp(float(right - left) / 2 * share, 4.0f, middle);
+    X86_MEM32(rect) = uint32_t(std::lround(middle - half));
+    X86_MEM32(rect + 8) = uint32_t(std::lround(middle + half));
+    X86Context keep = ctx;
+    X86_PUSH32(rect);
+    X86_PUSH32(0);
+    X86_PUSH32(1);
+    X86_PUSH32(0);  // the return address, popped by its ret
+    sub_0045ACE0(ctx, base);
+    ctx = keep;
+    X86_MEM32(rect) = left;
+    X86_MEM32(rect + 8) = right;
+}
+
+// the pull's new yaw, from the pawn's own, as a frame of this length should have it
+uint32_t PullForFrame(uint32_t from, uint32_t pulled, float dt) {
+    float turn = float(int16_t(uint16_t(pulled - from)));
+    float frames = std::clamp(dt * 30.0f, 0.02f, 3.0f);
+    float share = (1.0f - std::pow(1.0f - kPull, frames)) / kPull;
+    share *= HelpShare();
+    g_pulled += std::fabs(turn * share) * (360.0f / 65536.0f);
+    return from + uint32_t(int32_t(std::lround(turn * share)));
+}
+
+// twice a second with an enemy seen: what the help did (for the log, to 200 lines)
+void LogHelp(uint32_t seen, bool by_crosshair) {
+    static auto last = std::chrono::steady_clock::now();
+    static int logged = 0;
+    auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::milliseconds(500) || logged >= 200) return;
+    last = now;
+    logged++;
+    LOGR("aim: pad help: %u seen, turn at %.2f, one by the crosshair %d, strafe pull %.2f degrees, view share %.2f, strength %u", seen,
+         g_turn, int(by_crosshair), g_pulled, ViewShare(), app::Get().pad_aim_strength);
+    g_pulled = 0;
+}
+}  // namespace
+
+// before each update of the stick (mouse.cpp): the slowdown the HUD worked out from the seen enemies, at the strength
+// set. The update keeps min(1, [viewport+0x144] + 0.1) of the turn, all of it at -1 (no enemy in view), and the HUD keeps its
+// own running value apart (+0x14C), so each update starts from that one
+void PadSlowdown(uint8_t* base, uint32_t viewport) {
+    g_turn = 1;
+    if (!input::UsingPad() || X86_MEMF32(viewport + 0x144) == -1.0f) return;
+    if (!app::Get().pad_aim_slow) {
+        X86_MEMF32(viewport + 0x144) = -1.0f;
+        return;
+    }
+    float turn = std::clamp(X86_MEMF32(viewport + 0x14C) + 0.1f, 0.0f, 1.0f);
+    g_turn = 1.0f - HelpShare() * (1.0f - turn);
+    X86_MEMF32(viewport + 0x144) = g_turn - 0.1f;
+}
+X86_EXTERN_FUNC(__imp__sub_0045AAF0);
+X86_FUNC(sub_0045AAF0) {  // D3DDevice_BeginVisibilityTest
+    if (X86_MEM32(ctx.esp) == 0x33EEFE && ctx.ebx < 2) NarrowTest(ctx, base, ctx.esp + 4 + 0x8C + ctx.ebx * 16);
+    __imp__sub_0045AAF0(ctx, base);
+}
+
+X86_EXTERN_FUNC(__imp__sub_0034F620);
+X86_FUNC(sub_0034F620) {  // a direction's rotation, in the rotator at edi
+    uint32_t from = X86_MEM32(ctx.esp), controller = ctx.ebp;
+    __imp__sub_0034F620(ctx, base);
+    if (from != 0x284A8C) return;
+    uint32_t pawn = X86_MEM32(controller + 0x34C), level = X86_MEM32(0x5A7D4C);
+    if (pawn && level)
+        X86_MEM32(ctx.eax + 4) = PullForFrame(X86_MEM32(pawn + 0x1B0), X86_MEM32(ctx.eax + 4), X86_MEMF32(level + 0xB0));
+}
+
+// (Rainbow Six 3's; since 2026-12-22 a controller has its own switch, Settings::pad_aim_assist)
 // Auto-Aim off (the overlay, Settings::aim_assist; keyboard and mouse only, a controller as on the Xbox; user
 // 2026-12-11). The player's shot passes the weapon's m_fAutoAimRadius (+0x4A8, the circle) to GetFiringDirection,
 // whose UpdateReticule calls 0x1A6B20 (edi the controller, the radius on the stack): it clears m_targetedActor
@@ -146,7 +253,7 @@ X86_FUNC(sub_001A7B00) {
 X86_EXTERN_FUNC(__imp__sub_00222820);
 X86_FUNC(sub_00222820) {
     uint32_t controller = ctx.edi;
-    bool off = !app::Get().aim_assist && !input::UsingPad();
+    bool off = !AimHelp() || (input::UsingPad() && !app::Get().pad_aim_head);
     if (off) X86_MEMF32(ctx.esp + 4) = 0.0f;
     __imp__sub_00222820(ctx, base);
     if (off) X86_MEM32(controller + 0x638) = 0;  // m_targetedActor (RS3 +0x620; cleared at 0x222849 here)
@@ -156,7 +263,7 @@ X86_FUNC(sub_00222820) {
     if (target != last && logged < 40) {
         logged++;
         LOGR("rs3ba: auto-aim target %08X (%s, Auto-Aim %s)", target, input::UsingPad() ? "pad" : "keys",
-             app::Get().aim_assist ? "on" : "off");
+             off ? "off" : "on");
     }
     last = target;
 }
@@ -168,31 +275,43 @@ X86_FUNC(sub_00222820) {
 // sit on the view's object: kind 0 (pawns, more than 8 pixels) -> [view+0x1BC] (count +0x1C0, the lock's list, read
 // at 0x2229B0), kind 1 (the enemy by the crosshair) -> [view+0x1CC..0x1D4], kind 2 (more than 128 pixels) ->
 // [level+0x7AA4] (count +0x7AA8). Two XDK functions, unnamed so their originals run, kept it empty:
-// - 0x459920, D3DDevice_GetVisibilityTestResult (index, &pixels, &time; ret 0x0C): no GPU writes its report slot,
-//   so it answers TESTINCOMPLETE for ever. From the pass (return 0x338492, esi the entry) a kind-0 test is answered
-//   64 pixels (a pawn is queued only when drawn; the lock's own line trace still turns down one behind a wall).
+// - 0x459920, D3DDevice_GetVisibilityTestResult (index, &pixels, &time; ret 0x0C): the renderer counts the pixels and
+//   writes the report a few frames later. From 2026-12-13 a kind-0 test was answered 64 pixels, taken for never
+//   answered: a pawn behind a wall counted as seen (user, 2026-12-22). Now the real count is used, and the pass below
+//   waits for it. Logged as a pawn is seen or hidden (from the pass: return 0x338492, esi the entry).
 // - 0x4605B0, D3DDevice_InsertCallback (type, callback, context): queued at 0x33EFAB for 0x336ED0 with the view's
 //   index [view+0x320]; that callback sets the pass's flag [index*4+0x5A6BD0] when the frame counters [0x5A7A00] and
 //   [0x5A784C] agree. Run at once here (the draws before it are done on this side already).
-X86_EXTERN_FUNC(__imp__sub_00459920);
-X86_FUNC(sub_00459920) {
-    uint32_t from = X86_MEM32(ctx.esp), index = X86_MEM32(ctx.esp + 4);
-    uint32_t pixels = X86_MEM32(ctx.esp + 8), time = X86_MEM32(ctx.esp + 12);
-    if (from != 0x338492 || !pixels || X86_MEM8(ctx.esi + 4) != 0) return __imp__sub_00459920(ctx, base);
-    X86_MEM32(pixels) = 64;
-    if (time) {
-        X86_MEM32(time) = 0;
-        X86_MEM32(time + 4) = 0;
-    }
-    static bool told = false;
-    if (!told) {
-        told = true;
-        LOGR("aim: pawn visibility test %u answered (pawn %08X)", index, X86_MEM32(ctx.esi));
-    }
-    ctx.eax = 0;
-    ctx.esp += 16;  // return address and three arguments
+namespace {
+constexpr uint32_t kTestsReady = 0x5A6BD0;  // the pass's flag, one a view
+constexpr uint32_t kDevice = 0x46B418, kReports = 0x7D4;  // the D3D device, its report blocks (256 of 16 bytes each)
+
+// a test's report not yet written: its last word is -1 from the test's end until then
+bool TestPending(uint8_t* base, uint32_t index) {
+    uint32_t device = X86_MEM32(kDevice);
+    uint32_t block = device ? X86_MEM32(device + kReports + (index >> 8) * 4) : 0;
+    return block && X86_MEM32(block + (index & 0xFF) * 16 + 12) == 0xFFFFFFFF;
 }
 
+void LogSeen(uint32_t pawn, uint32_t pixels) {
+    static std::unordered_map<uint32_t, bool> seen;
+    static int logged = 0;
+    bool now = pixels > 8;
+    auto [it, fresh] = seen.try_emplace(pawn, now);
+    if ((!fresh && it->second == now) || logged >= 80) return;
+    it->second = now;
+    logged++;
+    LOGR("aim: pawn %08X %s (%u pixels)", pawn, now ? "seen" : "hidden", pixels);
+}
+}  // namespace
+
+X86_EXTERN_FUNC(__imp__sub_00459920);
+X86_FUNC(sub_00459920) {
+    uint32_t from = X86_MEM32(ctx.esp), pixels = X86_MEM32(ctx.esp + 8), entry = ctx.esi;
+    __imp__sub_00459920(ctx, base);
+    if (from == 0x338492 && pixels && ctx.eax == 0 && X86_MEM8(entry + 4) == 0)
+        LogSeen(X86_MEM32(entry), X86_MEM32(pixels));
+}
 X86_EXTERN_FUNC(__imp__sub_004605B0);
 X86_EXTERN_FUNC(sub_00336ED0);
 X86_FUNC(sub_004605B0) {
@@ -216,14 +335,37 @@ X86_FUNC(sub_004605B0) {
 // With the keyboard and mouse only the shot's lock is kept (RS3 tests 7..10, user: "why can't off be truly off"):
 // the enemy by the crosshair (kind 1, the stick's strafe stickiness in Rainbow Six 3) is emptied after the pass, and
 // Auto-Aim off also empties the seen pawns (the lock, the stick's friction) and the kind-2 list: the game as before
-// these fixes. A controller keeps all of it, as on the Xbox
+// these fixes. A controller keeps all of it, as on the Xbox, unless its own Auto-Aim is off
 X86_EXTERN_FUNC(__imp__sub_003383F0);
 X86_FUNC(sub_003383F0) {
     uint32_t view = X86_MEM32(ctx.esp + 4), level = X86_MEM32(ctx.esp + 8);
+    // the pass keeps a test not answered yet, but its place in the list then no longer matches its report (on the Xbox
+    // the flag comes only once the GPU is past them all): the flag is held back until every report is in, so this
+    // call only ages the lists. Not for ever, should one never come
+    static uint32_t held[4] = {};
+    uint32_t slot = view ? X86_MEM32(view + 0x320) : 0, flag = kTestsReady + slot * 4;
+    bool hold = false;
+    if (view && slot < 4 && X86_MEM32(flag)) {
+        uint32_t entries = X86_MEM32(view + 0x1D8), count = X86_MEM32(view + 0x1DC);
+        for (uint32_t i = 0; i < count && !hold; i++) hold = TestPending(base, i + X86_MEM8(entries + i * 8 + 5));
+        if (hold && ++held[slot] > 60) {
+            LOG_FIRST(4, "aim: visibility tests not answered in 60 frames, read as they are");
+            hold = false;
+        }
+        if (!hold) held[slot] = 0;
+    }
+    if (hold) X86_MEM32(flag) = 0;
     __imp__sub_003383F0(ctx, base);
-    if (!view || input::UsingPad()) return;
+    if (hold) X86_MEM32(flag) = 1;
+    if (!view) return;
+    X86_MEMF32(kNearScale) = 1.0f / 180.0f / ViewShare();
+    if (input::UsingPad() && AimHelp()) {
+        if (uint32_t seen = X86_MEM32(view + 0x1C0)) LogHelp(seen, X86_MEM32(view + 0x1CC) != 0);
+        if (!app::Get().pad_aim_follow) X86_MEM32(view + 0x1CC) = 0;
+        return;
+    }
     X86_MEM32(view + 0x1CC) = 0;
-    if (!app::Get().aim_assist) {
+    if (!AimHelp()) {
         X86_MEM32(view + 0x1C0) = 0;
         if (level) X86_MEM32(level + 0x7AA8) = 0;
     }

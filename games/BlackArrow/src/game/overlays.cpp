@@ -49,10 +49,11 @@ bool Scope(const uint8_t* s, uint32_t w, uint32_t h, Px& out, uint32_t& ow, uint
     ow = w * kScale;
     oh = h * kScale;
     out.assign(size_t(ow) * oh * 4, 0);
-    uint32_t inner = uint32_t(std::lround(ow * (4.0 * Den) / (3.0 * Num))), side = ow - inner;
+    uint32_t inner = uint32_t(std::lround(ow * (4.0 * Den) / (3.0 * Num)));
+    int side = int(ow) - int(inner);  // under 0 in a view narrower than 4:3: the picture's outer edge is cut off
     for (uint32_t y = 0; y < oh; y++)
         for (uint32_t x = 0; x < ow; x++) {
-            float u = x < side ? 0.0f : (x - side + 0.5f) * w / inner - 0.5f;
+            float u = int(x) < side ? 0.0f : (int(x) - side + 0.5f) * w / inner - 0.5f;
             Sample(s, w, h, u, (y + 0.5f) / kScale - 0.5f, 0, float(w - 1), &out[(size_t(y) * ow + x) * 4]);
         }
     return true;
@@ -68,9 +69,10 @@ bool Reflex(const uint8_t* s, uint32_t w, uint32_t h, Px& out, uint32_t& ow, uin
         return false;
     }
     if (!Scope<Num, Den>(s, w, h, out, ow, oh)) return false;
-    uint32_t inner = uint32_t(std::lround(ow * (4.0 * Den) / (3.0 * Num))), side = ow - inner;
+    uint32_t inner = uint32_t(std::lround(ow * (4.0 * Den) / (3.0 * Num)));
+    int side = int(ow) - int(inner);
     for (uint32_t y = 0; y < oh; y++)
-        for (uint32_t x = 0; x < side; x++) std::copy(s, s + 4, &out[(size_t(y) * ow + x) * 4]);
+        for (int x = 0; x < side; x++) std::copy(s, s + 4, &out[(size_t(y) * ow + x) * 4]);
     return true;
 }
 }  // namespace
@@ -83,6 +85,16 @@ void AddOverlayMakers() {
     AddMaker(0xceb1900a228b2a76ull, "@scope16x10/ceb1900a228b2a76_scope_16x10.png", Scope<16, 10>);
     AddMaker(0xceb1900a228b2a76ull, "@scope21x9/ceb1900a228b2a76_scope_21x9.png", Scope<64, 27>);
     AddMaker(0xceb1900a228b2a76ull, "@scope32x9/ceb1900a228b2a76_scope_32x9.png", Scope<32, 9>);
+    // split screen's views (2026-12-22), twice as wide for their height: 4:3, 16:10, 21:9 and 32:9 frames (16:9: 32x9)
+    AddMaker(0xceb1900a228b2a76ull, "@scope8x3/ceb1900a228b2a76_scope_8x3.png", Scope<8, 3>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope16x5/ceb1900a228b2a76_scope_16x5.png", Scope<16, 5>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope42x9/ceb1900a228b2a76_scope_42x9.png", Scope<128, 27>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope64x9/ceb1900a228b2a76_scope_64x9.png", Scope<64, 9>);
+    // and side by side, half as wide: 4:3, 16:10, 16:9 and 21:9 frames (32:9: 16x9)
+    AddMaker(0xceb1900a228b2a76ull, "@scope2x3/ceb1900a228b2a76_scope_2x3.png", Scope<2, 3>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope4x5/ceb1900a228b2a76_scope_4x5.png", Scope<4, 5>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope8x9/ceb1900a228b2a76_scope_8x9.png", Scope<8, 9>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope32x27/ceb1900a228b2a76_scope_32x27.png", Scope<32, 27>);
     // the P90's reflex sight (2026-12-11; user: stretched on wide frames): one full screen picture too, texture
     // 16942746d0aceac8 at clip -1..1 (F9 2d trace, only with the sight up). Its copy (256x512) is laid out as the
     // scope's: the housing's left half, the window's edge at its right edge, drawn mirrored for the right. So the same
@@ -91,6 +103,14 @@ void AddOverlayMakers() {
     AddMaker(0x16942746d0aceac8ull, "@scope16x10/16942746d0aceac8_reflex_16x10.png", Reflex<16, 10>);
     AddMaker(0x16942746d0aceac8ull, "@scope21x9/16942746d0aceac8_reflex_21x9.png", Reflex<64, 27>);
     AddMaker(0x16942746d0aceac8ull, "@scope32x9/16942746d0aceac8_reflex_32x9.png", Reflex<32, 9>);
+    AddMaker(0x16942746d0aceac8ull, "@scope8x3/16942746d0aceac8_reflex_8x3.png", Reflex<8, 3>);
+    AddMaker(0x16942746d0aceac8ull, "@scope16x5/16942746d0aceac8_reflex_16x5.png", Reflex<16, 5>);
+    AddMaker(0x16942746d0aceac8ull, "@scope42x9/16942746d0aceac8_reflex_42x9.png", Reflex<128, 27>);
+    AddMaker(0x16942746d0aceac8ull, "@scope64x9/16942746d0aceac8_reflex_64x9.png", Reflex<64, 9>);
+    AddMaker(0x16942746d0aceac8ull, "@scope2x3/16942746d0aceac8_reflex_2x3.png", Reflex<2, 3>);
+    AddMaker(0x16942746d0aceac8ull, "@scope4x5/16942746d0aceac8_reflex_4x5.png", Reflex<4, 5>);
+    AddMaker(0x16942746d0aceac8ull, "@scope8x9/16942746d0aceac8_reflex_8x9.png", Reflex<8, 9>);
+    AddMaker(0x16942746d0aceac8ull, "@scope32x27/16942746d0aceac8_reflex_32x27.png", Reflex<32, 27>);
     // the other weapons' optics (2026-12-11; user F9 with each up: one full screen picture each at clip -1..1, absent
     // in a plain frame; the first three copied first: the scope's half layout): made as the reflex sight
     for (uint64_t key : {0xac93ae5287b9a8b2ull, 0x787177436bad0df5ull, 0x8a5bfb3d36ff4f9cull, 0x2b88139611015181ull,
@@ -98,7 +118,7 @@ void AddOverlayMakers() {
         static std::vector<std::string> files;  // AddMaker keeps the pointers
         char hex[17];
         std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)key);
-        files.reserve(20);
+        files.reserve(60);
         files.push_back(std::string("@scope16x9/") + hex + "_optic_16x9.png");
         AddMaker(key, files.back().c_str(), Reflex<16, 9>);
         files.push_back(std::string("@scope16x10/") + hex + "_optic_16x10.png");
@@ -107,6 +127,22 @@ void AddOverlayMakers() {
         AddMaker(key, files.back().c_str(), Reflex<64, 27>);
         files.push_back(std::string("@scope32x9/") + hex + "_optic_32x9.png");
         AddMaker(key, files.back().c_str(), Reflex<32, 9>);
+        files.push_back(std::string("@scope8x3/") + hex + "_optic_8x3.png");
+        AddMaker(key, files.back().c_str(), Reflex<8, 3>);
+        files.push_back(std::string("@scope16x5/") + hex + "_optic_16x5.png");
+        AddMaker(key, files.back().c_str(), Reflex<16, 5>);
+        files.push_back(std::string("@scope42x9/") + hex + "_optic_42x9.png");
+        AddMaker(key, files.back().c_str(), Reflex<128, 27>);
+        files.push_back(std::string("@scope64x9/") + hex + "_optic_64x9.png");
+        AddMaker(key, files.back().c_str(), Reflex<64, 9>);
+        files.push_back(std::string("@scope2x3/") + hex + "_optic_2x3.png");
+        AddMaker(key, files.back().c_str(), Reflex<2, 3>);
+        files.push_back(std::string("@scope4x5/") + hex + "_optic_4x5.png");
+        AddMaker(key, files.back().c_str(), Reflex<4, 5>);
+        files.push_back(std::string("@scope8x9/") + hex + "_optic_8x9.png");
+        AddMaker(key, files.back().c_str(), Reflex<8, 9>);
+        files.push_back(std::string("@scope32x27/") + hex + "_optic_32x27.png");
+        AddMaker(key, files.back().c_str(), Reflex<32, 27>);
     }
 }
 
@@ -114,7 +150,9 @@ void AddOverlayMakers() {
 const char* ScopeGroup(bool wide, float aspect) {
     if (!wide) return nullptr;
     const struct { float a; const char* g; } shapes[] = {
-        {16.0f / 10, "scope16x10"}, {16.0f / 9, "scope16x9"}, {64.0f / 27, "scope21x9"}, {32.0f / 9, "scope32x9"}};
+        {16.0f / 10, "scope16x10"}, {16.0f / 9, "scope16x9"}, {64.0f / 27, "scope21x9"}, {32.0f / 9, "scope32x9"},
+        {8.0f / 3, "scope8x3"}, {16.0f / 5, "scope16x5"}, {128.0f / 27, "scope42x9"}, {64.0f / 9, "scope64x9"},
+        {2.0f / 3, "scope2x3"}, {4.0f / 5, "scope4x5"}, {8.0f / 9, "scope8x9"}, {32.0f / 27, "scope32x27"}};
     const char* best = shapes[1].g;
     float d = 1e9f;
     for (const auto& s : shapes)

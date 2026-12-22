@@ -38,6 +38,7 @@
 #include "app/app.h"
 #include "core/input.h"
 #include "core/log.h"
+#include "gpu/screen2d.h"
 #include "gpu/texturedumper.h"
 
 namespace {
@@ -766,7 +767,9 @@ void KeyboardQuads(float* v, uint32_t count, uint32_t floats, int uv, const uint
 }
 
 // mouse.cpp, each update of the player's viewport: the icons kept current, the groups following the device and menus
+std::atomic<bool> g_icons_menu{false};  // for SplitScreen (freelook.cpp)
 void KeyIconsFrame(bool menu) {
+    g_icons_menu = menu;
     static bool added = false;
     if (!added) {
         added = true;
@@ -845,19 +848,27 @@ void KeyIconsFrame(bool menu) {
     }
 }
 
+bool SplitScreen();              // freelook.cpp: the players' views drawn now
 bool KeyboardView(float r[4]);  // freelook.cpp: the keyboard player's view in split screen
 
 // GameInfo::texture_swap. Split screen: the keyboard's sheets only on the keyboard player's view; the other player's
 // prompts keep the game's controller icons (user: player 2 on a controller got the keyboard prompts, 2026-12-14). A
-// draw is the view's whose height holds its middle (the views are top and bottom halves; box: the 4:3 canvas, clip
-// space, y up). One view (not split), or a draw with no box: the group's choice as before
+// draw is the view's whose height holds its middle (the views one above the other; box: the 4:3 canvas,
+// clip space, y up). One view (not split), or a draw with no box: the group's choice as before
 bool KeyIconSwap(uint64_t key, const float box[4], bool boxed) {
     float v[4];
-    bool split = KeyboardView(v);
+    bool split = SplitScreen() && KeyboardView(v);
     if (!boxed || !split) return true;
     bool sheet = false;
     for (const Sheet& s : kSheets) sheet = sheet || s.key == key;
     if (!sheet) return true;
+    // 2D drawn in a player's own part of the picture (side by side all of it, else the weapon wheel): its box is within
+    // that part, the same for both players, so the part tells whose it is
+    const uint32_t* p = gpu::screen2d::CanvasViewport();
+    if (p[2] < 640 || p[3] < 480) {
+        float x = float(p[0]) + float(p[2]) * 0.5f, y = float(p[1]) + float(p[3]) * 0.5f;
+        return x >= v[0] && x <= v[0] + v[2] && y >= v[1] && y <= v[1] + v[3];
+    }
     float middle = (box[1] + box[3]) * 0.5f;
     float top = 1.0f - 2.0f * v[1] / 480.0f, bottom = 1.0f - 2.0f * (v[1] + v[3]) / 480.0f;
     return middle <= top && middle >= bottom;

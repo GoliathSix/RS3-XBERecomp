@@ -14,6 +14,7 @@ void MovementPad(int port, input::Pad& pad);
 void KeyboardQuads(float* v, uint32_t count, uint32_t floats, int uv, const uint32_t* idx, uint32_t nidx, const float m[16]);
 int TeamPanelPlace(const float box[4], float* x);  // team_panel.cpp
 bool CrosshairShift(uint64_t texture, const float box[4], float* dx, float* dy);  // freelook.cpp
+bool SplitScreen();  // freelook.cpp
 bool KeyIconSwap(uint64_t key, const float box[4], bool boxed);  // key_icons.cpp: split screen's icons per player
 void GameUi(double fps);  // inventory.cpp
 uint32_t InventoryExtra2d(const uint8_t* vertices, uint32_t count, uint32_t stride, uint8_t* out, uint32_t max);  // inventory.cpp
@@ -27,7 +28,9 @@ const bool kModeDefaults = [] {
     return true;
 }();
 // the lines drawn across the screen while hurt (2d trace, 2026-12-11: taken for a menu's band, they held the HUD at 4:3)
-const uint64_t kEffectTextures[] = {0xf19012114cb1f837ull, 0};
+// and the scopes and sights (overlays.cpp): in split screen one is a band over its player's half (2026-12-22)
+const uint64_t kEffectTextures[] = {0xf19012114cb1f837ull, 0xceb1900a228b2a76ull, 0x16942746d0aceac8ull, 0xac93ae5287b9a8b2ull,
+                                    0x787177436bad0df5ull, 0x8a5bfb3d36ff4f9cull, 0x2b88139611015181ull, 0xd7af13ae563f1b68ull, 0};
 // the decal settings' steps (footprints.cpp kDecalScale)
 const char* const kDecalSteps[] = {"Original", "4x", "16x", "64x"};
 // the overlay's Audio volumes (audio/audio.h): the sound files in d:\Sounds say what a sound is, by name. Banks (.SB2,
@@ -93,6 +96,7 @@ const app::GameInfo app::kGame = {
     .title_id = 0x55530037,               // Black Arrow (Rainbow Six 3 0x55530013)
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
+    .release = L"Tom Clancy's Rainbow Six 3 - Black Arrow (USA, Europe) (En,Fr,De,Es,It)",  // the wrong disc warning names it
     .images = {{"default.xbe", "BlackArrow"}},  // each recompiled xbe and its exe, for title launches
     .options = {},                        // game settings kept in the settings file
     .fov = 90,                            // widescreen.cpp: the world camera's own, across 4:3 (the overlay's Field of View)
@@ -110,6 +114,8 @@ const app::GameInfo app::kGame = {
     .canvas_place = TeamPanelPlace,       // team_panel.cpp: the team panel centred or joined (Settings::team_panel)
     .canvas_shift = CrosshairShift,       // freelook.cpp: the crosshair kept on the aim under Free Look
     .team_panel = true,
+    .split_players = true,                // split_players.cpp: two, three or four players (Settings::split_players)
+    .split_layout = true,                 // split_layout.cpp: top and bottom, or side by side (Settings::split_layout)
     .skip_intros = true,                  // hooks.cpp skips the boot movies with Settings::skip_intros
     .overlay_hue = 32,                    // the F10 overlay amber, like the title's gold (GR2's olive otherwise)
     .ambient_occlusion = true,            // ao.cpp: placed between the level's solid and see-through passes
@@ -178,19 +184,24 @@ const app::GameInfo app::kGame = {
                {"volume_reverb", "Reverb", "Audio", 0.0f, 100.0f, 5.0f, 100.0f, "%.0f%%",
                 "The echo of the surroundings on every sound. 100% is the game's own."},
                {"language", "Language", "General", 0.0f, 4.0f, 1.0f, 0.0f, nullptr,
-                "The game's language: text, voices and videos. Takes effect the next start.", false, kLanguageNames}},
+                "The game's language: text, voices and videos. Takes effect the next start.", false, kLanguageNames},
+               // mouse.cpp SplitWeapons
+               {"split_screen_weapons", "Split Screen Weapons", "Graphics", 0, 1, 1, 1, nullptr,
+                "Shows each player's weapon and scope in split screen. The original game left them out.", true}},
     .language = Language,                 // the console's language, read by the game at its start
     .sound_category = SoundCategory,     // the sound files sorted for the Audio volumes (top of the file)
     .sound_level = SoundLevel,
-    .aim_assist = true,                   // sway.cpp: Auto-Aim off with the keyboard and mouse (a controller as the Xbox)
+    .aim_assist = true,                   // sway.cpp: Auto-Aim, one setting for the keyboard and mouse, one for a controller
     .aim_assist_name = "Auto-Aim",
-    .aim_assist_hint = "The game's own aim help: with an enemy inside the crosshair circle, your shots go to their head. Off, your shots go where you aim, with the weapon's normal spread. Keyboard and mouse only: a controller plays as on the Xbox.",
+    .aim_assist_hint = "The game's own aim help: with an enemy inside the crosshair circle, your shots go to their head. Off, your shots go where you aim, with the weapon's normal spread. Keyboard and mouse only: a controller has its own setting.",
+    .pad_aim_assist_hint = "The game's own aim help for a controller: your aim slows down over an enemy, follows them a little while you strafe, and your shots go to their head. Off: none of it. On as on the Xbox. The mouse and keyboard have their own setting.",
+    .pad_dead_zone = 0.35f,               // the game's own, both sticks, each axis (read in play: [0x5A7D78]+0x268; RS3 0.40)
     .aim_assist_zoom = false,
     .movement_modes = true,               // movement.cpp: Slow Walk and Run, Hold or Toggle
     .walk_speeds = true,                  // movement.cpp: Advanced, the scroll wheel steps the walking speed
     .walk_speeds_hint = "Simple: W A S D walk at one speed. Advanced: the scroll wheel steps the walking speed (125 to 250); beside a door it opens and closes the door instead.",
     .input_devices = true,                // split screen: the overlay's Input Devices, as Ghost Recon 2
-    .input_players = 2,                   // the game's split screen is 2 players (user, 2026-12-14)
+    .input_players = 4,                   // the game's split screen is 2 players, up to 4 with split_players.cpp
     .sprint_name = "Run",
     .lean_modes = true,                   // mouse.cpp / movement.cpp: Lean, Hold or Toggle (default Toggle, the game's)
     .aim_modes = false,                   // the zoom stays the game's own steps
@@ -224,6 +235,7 @@ const app::GameInfo app::kGame = {
     .ui = GameUi,                         // firemode.cpp: the fire mode under the crosshair
     .pad = MovementPad,                   // movement.cpp: the movement keys on the left stick
     .rumble = nullptr,                    // changes a rumble before it is set
+    .split_screen = SplitScreen,          // freelook.cpp: both players' views drawn now
     .texture_swap = KeyIconSwap,          // key_icons.cpp: split screen, the keyboard icons on its player's view only
     .issues = L"https://github.com/PepperBelly01/RS3-XBERecomp/issues/new",  // opened after a bug report (F10, a crash)
     .network_link = false,                // no network play in this port: the game greys System Link itself (0x1F288E)

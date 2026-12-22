@@ -183,7 +183,9 @@ bool FindGame(GameFiles& game) {
     }
     std::wstring text = other_name.filename().wstring() +
                         L" is a different release of the game than this build was made from, and will most likely "
-                        L"crash.\n\nStart it anyway?";
+                        L"crash.\n\n";
+    if (kGame.release) text += std::wstring(L"The release that works:\n") + kGame.release + L"\n\n";
+    text += L"Start it anyway?";
     if (MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) return false;
     game = std::move(other);
     kernel::MountDisc(std::move(other_disc));

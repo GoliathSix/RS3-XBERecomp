@@ -116,11 +116,13 @@ bool FreeLookTurn(int32_t yaw, int32_t pitch) {
 // the keyboard player's view (firemode.cpp). Published at the next frame's first camera
 std::mutex g_views_lock;
 std::vector<std::array<uint32_t, 4>> g_views;  // guest pixels x, y, w, h; one per player (consecutive repeats merged)
+uint32_t g_views_frame = 0;  // the frame they were published in
 void NoteCameraViewport(bool first) {
     static std::vector<std::array<uint32_t, 4>> seen;
     if (first) {
         std::lock_guard l(g_views_lock);
         g_views = seen;
+        g_views_frame = d3d::Presents();
         seen.clear();
     }
     std::array<uint32_t, 4> v;
@@ -140,9 +142,13 @@ bool KeyboardView(float r[4]) {
     for (int i = 0; i < 4; i++) r[i] = float(g_views[size_t(k)][size_t(i)]);
     return true;
 }
+extern std::atomic<bool> g_icons_menu;  // key_icons.cpp: a game menu is up
+// the players' views drawn in the last few frames (not a menu after a split screen round: g_views stays as it was), and
+// no menu over them: the pause menu is one for both players, its icons those of the device used last
 bool SplitScreen() {
+    if (g_icons_menu.load()) return false;
     std::lock_guard l(g_views_lock);
-    return g_views.size() > 1;
+    return g_views.size() > 1 && d3d::Presents() - g_views_frame <= 3;
 }
 
 X86_EXTERN_FUNC(__imp__sub_0025EF50);

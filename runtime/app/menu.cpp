@@ -442,6 +442,12 @@ void DrawRecomp() {
            "The game and its sound wait while the window is in the background or minimized.");
     if (kGame.skip_intros)
         Toggle("Skip Intros", s.skip_intros, "The logo and rating movies at start up. Takes effect the next start.");
+    if (kGame.split_players)
+        Cycle("Split Screen Players", s.split_players, {{2, "2"}, {3, "3"}, {4, "4"}},
+              "How many play in split screen, from the next round on. Three or four get a quarter of the screen each; choose their controllers under Input Devices.");
+    if (kGame.split_layout)
+        Cycle("Split Screen", s.split_layout, {{kSplitStacked, "Top and Bottom"}, {kSplitSide, "Side by Side"}},
+              "How a split screen game divides the picture between its two players.");
     if (kGame.persistent_bodies)
         Cycle("Persistent Bodies", s.persistent_bodies,
               {{0, "Off (Original)"}, {32, "32"}, {64, "64"}, {128, "128"}, {kBodiesAll, "All"}},
@@ -602,7 +608,31 @@ void DrawController() {
     Toggle("Vibration", s.vibration, "Rumble on controllers that have it.");
     Toggle("Invert X Axis", s.pad_invert_x, "The look stick: right turns left.");
     Toggle("Invert Y Axis", s.pad_invert_y, "The look stick: up looks down.");
-    if (kGame.aim_assist) {  // the same settings as in Mouse and Keyboard
+    if (kGame.pad_dead_zone > 0) {
+        uint32_t own = uint32_t(std::lround(kGame.pad_dead_zone * 100));
+        std::vector<Choice> zones{{0, "Original (" + std::to_string(own) + "%)"}};
+        for (uint32_t p = 5; p <= 60; p += 5) zones.push_back({p, std::to_string(p) + "%"});
+        Cycle("Left Stick Deadzone", s.pad_left_zone, zones,
+              "How far the move stick goes before you move. Lower reacts sooner; raise it if you move without touching it.");
+        Cycle("Right Stick Deadzone", s.pad_right_zone, zones,
+              "How far the look stick goes before you turn. Lower reacts sooner; raise it if the view drifts on its own.");
+    }
+    if (kGame.aim_assist && kGame.pad_aim_assist_hint) {
+        Toggle(kGame.aim_assist_name ? kGame.aim_assist_name : "Auto-Sighting", s.pad_aim_assist, kGame.pad_aim_assist_hint);
+        if (s.pad_aim_assist) {
+            Toggle("Slow Down on Target", s.pad_aim_slow, "Your aim turns slower the nearer an enemy is to the crosshair.");
+            Toggle("Follow While Strafing", s.pad_aim_follow,
+                   "While you strafe with an enemy near the crosshair, your view is pulled along with them.");
+            Toggle("Shots to the Head", s.pad_aim_head,
+                   "With an enemy inside the crosshair circle, your shots go to their head. Off, they go where you aim.");
+            if (s.pad_aim_slow || s.pad_aim_follow) {
+                std::vector<Choice> shares;
+                for (uint32_t p = 10; p <= 100; p += 10) shares.push_back({p, std::to_string(p) + "%"});
+                Cycle("Strength", s.pad_aim_strength, shares,
+                      "How strong the slowdown and the strafe follow are. 100% is the original game's.");
+            }
+        }
+    } else if (kGame.aim_assist) {  // the same settings as in Mouse and Keyboard
         Toggle(kGame.aim_assist_name ? kGame.aim_assist_name : "Auto-Sighting", s.aim_assist,
                kGame.aim_assist_hint ? kGame.aim_assist_hint : kAimAssistHint);
         if (kGame.aim_assist_zoom) DrawTargetZoom(s);
@@ -622,6 +652,8 @@ void ResetTab() {
         s.aspect = d.aspect;
         s.hud_width = d.hud_width;
         s.team_panel = d.team_panel;
+        s.split_layout = d.split_layout;
+        s.split_players = d.split_players;
         s.fov = d.fov;
         s.fps_cap = d.fps_cap;
         s.vsync = d.vsync;
@@ -658,6 +690,13 @@ void ResetTab() {
         s.keys = d.keys;
     } else {
         s.vibration = d.vibration;
+        s.pad_aim_assist = d.pad_aim_assist;
+        s.pad_aim_slow = d.pad_aim_slow;
+        s.pad_aim_follow = d.pad_aim_follow;
+        s.pad_aim_head = d.pad_aim_head;
+        s.pad_aim_strength = d.pad_aim_strength;
+        s.pad_left_zone = d.pad_left_zone;
+        s.pad_right_zone = d.pad_right_zone;
         s.pad_invert_x = d.pad_invert_x;
         s.pad_invert_y = d.pad_invert_y;
         s.players = d.players;

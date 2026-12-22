@@ -23,6 +23,13 @@ void SetShown43(bool shown) {
 void FreeLookProjection(uint8_t* base, uint32_t matrix);  // freelook.cpp
 bool BuildingWorldCamera();                               // freelook.cpp
 
+// how much of its 4:3 place across a thing keeps in play's view (16:9: 0.75; Field of View too): sway.cpp's aim help
+// works in the 640 wide picture's pixels
+float ViewShare() {
+    if (g_shown43) return 1.0f;
+    return (app::Widescreen() ? app::Narrow() : 1.0f) / app::FovScale();
+}
+
 namespace {
 // the projection just built at matrix, widened in play
 void Widen(uint8_t* base, uint32_t matrix, uint32_t from) {
