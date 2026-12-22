@@ -35,10 +35,11 @@ bool Is(uint8_t* base, uint32_t object, const char* name) {
         if (X86_MEM8(e) != uint8_t(*name)) return false;
     return X86_MEM8(e) == 0;
 }
+constexpr uint32_t kMost = 672;  // the longest change: PlayerCalcView
 // changes to the loaded scripts, put back before the next map (unless the game has loaded others over them)
 struct Change {
     uint32_t at, n;
-    uint8_t was[256], now[256];
+    uint8_t was[kMost], now[kMost];
 } g_change[24];
 uint32_t g_changes = 0, g_watch = 0, g_gear_at = 0;
 struct Script {
@@ -55,7 +56,7 @@ Script Find(uint8_t* base, const char* owner, const char* name) {
     return {0, 0};
 }
 struct Code8 {  // the bytes for one change: the rest is filled with "nothing"
-    uint8_t b[256];
+    uint8_t b[kMost];
     uint32_t n = 0;
     Code8& Put(std::initializer_list<int> v) {
         for (int x : v) b[n++] = uint8_t(x);
@@ -67,7 +68,7 @@ struct Code8 {  // the bytes for one change: the rest is filled with "nothing"
     }
 };
 void Write(uint8_t* base, uint32_t at, uint32_t room, Code8& c) {
-    if (c.n > room || room > 256 || g_changes == 24) return;
+    if (c.n > room || room > kMost || g_changes == 24) return;
     while (c.n < room) c.b[c.n++] = 0x0B;
     Change& g = g_change[g_changes++];
     g.at = at, g.n = room;
@@ -77,7 +78,7 @@ void PutBack(uint8_t* base) {
     while (g_changes) {
         Change& g = g_change[--g_changes];
         bool same = true;
-        for (uint32_t i = 0; i < g.n; i++) same &= X86_MEM8(g.at + i) == g.now[i];
+        for (uint32_t i = 0; i < g.n; i++) same &= X86_MEM8(g.at + i) == g.now[i] || g.at + i == g_watch;  // PlayersTick sets that
         if (same)
             for (uint32_t i = 0; i < g.n; i++) X86_MEM8(g.at + i) = g.was[i];
     }
@@ -115,9 +116,120 @@ void Wide(X86Context& ctx, uint8_t* base, const char* owner, const char* name, u
     c.Put({0x1D, whole ? 0x80 : 0x40, whole ? 2 : 1, 0, 0});
     Write(base, f.p + at, 22, c);
 }
+// a script's object by its name and its owner's
+uint32_t Object(uint8_t* base, const char* owner, const char* name) {
+    uint32_t table = X86_MEM32(0x5B87AC), n = X86_MEM32(0x5B87B0);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t o = X86_MEM32(table + i * 4);
+        if (o && Is(base, o, name) && X86_MEM32(o + 0x18) && Is(base, X86_MEM32(o + 0x18), owner)) return o;
+    }
+    return 0;
+}
+// PlayerController.PlayerCalcView: in split screen a dead player's camera follows a living one from behind. The game
+// leaves it where they fell. Put in after "CameraLocation = ViewTarget.Location":
+//     if (!Pawn.IsAlive()) {
+//         PTarget = Level.m_playerList[0].Pawn;
+//         if (PTarget == Pawn) PTarget = Level.m_playerList[1].Pawn;
+//         if (PTarget != None && PTarget.IsAlive()) {
+//             Pawn.m_fBlurValue = 0; ViewActor = PTarget; bBehindView = true;  // else the body watched is not drawn
+//             CameraLocation = PTarget.Location; CameraRotation = PTarget.Rotation;
+//             CameraRotation.Pitch = -6000; CameraRotation -= Pawn.m_rRotationOffset;
+//             CalcBehindView(CameraLocation, CameraRotation, CameraDist * PTarget.CollisionRadius); return; } }
+// The room comes from a log line, from the branch for "ViewTarget == Pawn" (the one after it does the same with
+// PTarget) and from one that is never reached. Returns where the players are looked up, for g_watch
+uint32_t Spectate(uint8_t* base) {
+    constexpr uint32_t kSize = 672;
+    Script f = Find(base, "PlayerController", "PlayerCalcView");
+    if (!At(base, f, kSize, 0x2F, {0xE7, 0x1F, 'N', 'o', ' ', 'V', 'I', 'E', 'W'}) ||
+        !At(base, f, kSize, 0xA7, {0x07, 0xF9, 0, 0x72, 0x01}) || !At(base, f, kSize, 0x148, {0x1B}) ||
+        !At(base, f, kSize, 0x196, {0x07, 0x36, 0x02, 0x77, 0}) || !At(base, f, kSize, 0x29E, {0x04, 0x0B}))
+        return 0xCB;  // where a Common.lin changed by hand has them
+    uint32_t list = Object(base, "LevelInfo", "m_playerList"), blur = Object(base, "Pawn", "m_fBlurValue"),
+             offset = Object(base, "Pawn", "m_rRotationOffset"), pitch = Object(base, "Rotator", "Pitch"),
+             alive = Object(base, "Pawn", "IsAlive");
+    if (!list || !blur || !offset || !pitch || !alive) {
+        LOGR("split screen: the spectator camera's names were not found");
+        return 0;
+    }
+    auto ref = [&](uint32_t at) { return X86_MEM32(f.p + at); };
+    const uint32_t target = ref(2), location = ref(0x95), rotation = ref(0x10F), actor = ref(0x8A), pawn = ref(0x79),
+                   level = ref(0x1A9), behind = ref(0xBB), place = ref(0xA3), turn = ref(0x192);
+
+    Code8 c;
+    uint32_t to[kSize] = {}, jumps[24][2], n = 0;  // where each old place went; jumps: their bytes, the place meant
+    constexpr uint32_t kOne = 1, kGo = 2;          // two new places: no statement starts there
+    auto word = [&](uint32_t v) { c.Put({int(v & 255), int(v >> 8 & 255), int(v >> 16 & 255), int(v >> 24)}); };
+    auto jump = [&](uint32_t place) { jumps[n][0] = c.n, jumps[n++][1] = place, c.Put({0, 0}); };
+    auto keep = [&](uint32_t from, uint32_t end) {  // whole statements of the old code
+        static const uint16_t kJumps[] = {0x11, 0x53, 0x7F, 0xFA, 0x105, 0x135, 0x140, 0x197, 0x237};
+        for (uint32_t i = from; i < end; i++) to[i] = c.n + i - from;
+        for (uint32_t at : kJumps)
+            if (at >= from && at < end) jumps[n][0] = to[at], jumps[n++][1] = X86_MEM16(f.p + at);
+        c.Copy(base, f.p + from, end - from);
+    };
+    auto local = [&](uint32_t v) { c.Put({0x00}), word(v); };
+    auto member = [&](uint32_t v) { c.Put({0x01}), word(v); };
+    auto in = [&](int size, int result) { c.Put({size, 0, result}); };  // after 0x19 and an object: what follows
+    auto isAlive = [&] { in(6, 4), c.Put({0x1B}), word(X86_MEM32(alive + 0x20)), c.Put({0x16}); };
+    auto player = [&](int which) {  // PTarget = Level.m_playerList[which].Pawn
+        c.Put({0x0F}), local(target), c.Put({0x19, 0x10, 0x25 + which, 0x19}), member(level), in(5, 0), member(list);
+        in(5, 4), member(pawn);
+    };
+    auto follow = [&](uint32_t what, uint32_t from) {  // what = PTarget.from
+        c.Put({0x0F}), local(what), c.Put({0x19}), local(target), in(5, 12), member(from);
+    };
+
+    c.Copy(base, f.p, 0x10);
+    keep(0x10, 0x2F);
+    keep(0x52, 0x88);
+    to[0x88] = c.n;
+    c.Copy(base, f.p, 0x10).Copy(base, f.p + 0x88, 0xA7 - 0x88);
+    c.Put({0x07}), jump(kGo), c.Put({0x81, 0x19}), member(pawn), isAlive(), c.Put({0x16});
+    uint32_t players = c.n;
+    player(0);
+    c.Put({0x07}), jump(kOne), c.Put({0x72}), local(target), member(pawn), c.Put({0x16});
+    player(1);
+    to[kOne] = c.n;
+    c.Put({0x07}), jump(kGo), c.Put({0x82, 0x77}), local(target), c.Put({0x2A, 0x16, 0x18, 16, 0, 0x19}), local(target);
+    isAlive(), c.Put({0x16});
+    c.Put({0x0F, 0x19}), member(pawn), in(5, 4), member(blur), c.Put({0x1E, 0, 0, 0, 0});
+    c.Put({0x0F}), local(actor), local(target);
+    c.Put({0x14, 0x2D}), member(behind), c.Put({0x27});
+    follow(location, place);
+    follow(rotation, turn);
+    c.Put({0x0F, 0x36}), word(pitch), local(rotation), c.Put({0x1D}), word(uint32_t(-6000));
+    c.Put({0x61, 0x2B, 0x61, 0x3D}), local(rotation), c.Put({0x19}), member(pawn), in(5, 12), member(offset);
+    c.Put({0x16, 0x16, 0x06}), jump(0x148);
+    to[kGo] = to[0xA7] = c.n;
+    keep(0xF9, 0x121);
+    c.Put({0x04, 0x0B});  // a jump to a return
+    keep(0x124, 0x131);
+    keep(0x134, 0x16D);
+    c.Put({0x04, 0x0B});
+    keep(0x170, 0x196);
+    to[0x196] = c.n;
+    keep(0x236, kSize);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t at = to[jumps[i][1]];
+        c.b[jumps[i][0]] = uint8_t(at), c.b[jumps[i][0] + 1] = uint8_t(at >> 8);
+    }
+    if (c.n > kSize) return 0;
+    Write(base, f.p, kSize, c);
+    return players;
+}
+// R6PlayerController.ShowWeapon: "m_bShowFPWeapon = !(... split screen ...)" becomes "= true"
+void ShowWeapons(uint8_t* base) {
+    Script f = Find(base, "R6PlayerController", "ShowWeapon");
+    if (!At(base, f, 58, 0, {0x14, 0x2D, 0x01, -1, -1, -1, -1, 0x84}) || !At(base, f, 58, 56, {0x04, 0x0B})) return;
+    Code8 c;
+    c.Copy(base, f.p, 7).Put({0x27, 0x04, 0x0B});
+    Write(base, f.p, 58, c);
+}
 void Scripts(X86Context& ctx, uint8_t* base) {
     PutBack(base);
     if (!X86_MEM32(split::kOn)) return;
+    uint32_t players = Spectate(base);
+    ShowWeapons(base);
     Wide(ctx, base, "R6XboxReticule", "SetIdentificationReticule", 0x86, false);
     Wide(ctx, base, "R6InteractionCircumstantialAction", "PostRender", 0x83, true);
     if (!g_quad) return;
@@ -154,14 +266,14 @@ void Scripts(X86Context& ctx, uint8_t* base) {
            {0x0F, 0x1A, 0x25, 0x19, 0x00, -1, -1, -1, -1, 5, 0, 0, 1, -1, -1, -1, -1, 0x1A, 0x19, 0x00})) {
         g_gear_at = f.p + 0x8AA;
     }
-    // the dead watch the first player still standing (needs the spectator camera's own script change)
+    // the dead watch the first player still standing, not the first of two (Spectate's code)
     f = Find(base, "PlayerController", "PlayerCalcView");
-    if (At(base, f, 0, 0xCB, {0x0F, 0x00, -1, -1, -1, -1, 0x19, 0x10, 0x25}) &&
-        At(base, f, 0, 0xF9, {0x0F, 0x00, -1, -1, -1, -1, 0x19, 0x10, 0x26})) {
+    if (players && At(base, f, 0, players, {0x0F, 0x00, -1, -1, -1, -1, 0x19, 0x10, 0x25}) &&
+        At(base, f, 0, players + 0x2E, {0x0F, 0x00, -1, -1, -1, -1, 0x19, 0x10, 0x26})) {
         Code8 c;
-        c.Copy(base, f.p + 0xCB, 8).Put({0x2C, 0}).Copy(base, f.p + 0xCB + 9, 0x1F - 9);
-        Write(base, f.p + 0xCB, 0x4D, c);
-        g_watch = f.p + 0xCB + 9;
+        c.Copy(base, f.p + players, 8).Put({0x2C, 0}).Copy(base, f.p + players + 9, 0x1F - 9);
+        Write(base, f.p + players, 0x4D, c);
+        g_watch = f.p + players + 9;
     }
 }
 void GiveBodies(X86Context& ctx, uint8_t* base) {

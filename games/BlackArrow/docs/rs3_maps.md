@@ -1,13 +1,10 @@
 # Rainbow Six 3's maps in Black Arrow
 
-`tools/port_rs3_maps.py` adds Rainbow Six 3's fourteen campaign maps to Black Arrow, for Terrorist Hunt and Practice Mission, in split screen too. It needs Python 3.8 or later and your own disc image of each game, and makes a folder of about 3 GB:
+The launcher adds Rainbow Six 3's fourteen campaign maps to Black Arrow, for Terrorist Hunt and Practice Mission, in split screen too: **Rainbow Six 3 maps** in its bottom right corner, <kbd>M</kbd>, or Back (View) on a controller. The code is `games/RS3Launcher/rs3_maps.cpp`.
 
-```
-cd games/BlackArrow/tools
-python port_rs3_maps.py "Black Arrow.iso" "Rainbow Six 3.iso" C:\Games\BlackArrowMaps
-```
+It needs both games in `assets`, as disc images or extracted, and only reads them. It makes `assets\(RS3 Maps) Black Arrow`: Black Arrow's files with the maps added, about 3 GB. The games and the launcher take extracted files before disc images, and folders by name, so this one is found first. The folder gets its name only once it is complete. Removing the maps deletes it; saves and settings are kept elsewhere.
 
-Use that folder in place of Black Arrow's disc image, as `BlackArrow` in the `assets` folder. The disc images are only read, and no game data belongs in this repository.
+`RS3Launcher.exe --add-maps result.txt` does the same without the window. No game data belongs in this repository.
 
 ## Notes
 
@@ -16,4 +13,4 @@ Use that folder in place of Black Arrow's disc image, as `BlackArrow` in the `as
 - Sound banks are numbered, and some numbers are taken in Black Arrow. The added ones are renumbered.
 - Both games have streams of the same name with other contents (`HD_Stream` and others). Black Arrow's stay, and Rainbow Six 3's are added as `<name>3`.
 - Black Arrow has neither the M82A1 for terrorists nor the gas mask: PSG1 and flashbang take their place.
-- Every map loads. Finishing a mission has not been checked on each.
+- Made with the USA and Europe discs (En, Fr, De, Es, It). Every map loads. Finishing a mission has not been checked on each.

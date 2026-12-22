@@ -6,7 +6,9 @@
 // half under the mouse (or picked with the arrows / D-pad) lights up; a click, Enter or A starts it. A game without
 // its disc is greyed with a note. Always shown, so players see they can add Black Arrow. The bottom left corner shows
 // the games' Language (settings.toml): a click on it, L or Y opens a list to choose from.
+// The bottom right corner adds Rainbow Six 3's maps to Black Arrow, or takes them out again (rs3_maps.cpp).
 // The top right corner shows this version, or a newer release on GitHub with a way to its page (the update check).
+// --add-maps <file> adds the maps without a window and writes how it went to the file (for checking).
 // --dump <folder> writes the decoded pictures as .bmp (for checking the decoder); --shot the window's picture.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -31,6 +33,7 @@
 #include <vector>
 
 #include "kernel/disc.h"
+#include "rs3_maps.h"
 
 namespace fs = std::filesystem;
 
@@ -107,6 +110,7 @@ Game* GameWithId(uint32_t id) {
 
 // assets and its folders: extracted copies (default.xbe) first, then disc images, as the games look
 void FindGames() {
+    for (Game& g : g_games) g.found = false, g.xbe_dir.clear(), g.iso.clear();
     g_assets = FindAssets();
     if (g_assets.empty()) return;
     std::error_code ec;
@@ -357,6 +361,12 @@ void MoveMenu(int step) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
+// the bottom right corner: Rainbow Six 3's maps in Black Arrow
+RECT MapsBox() {
+    int pad = std::max(10, g_ch / 60), h = ItemHeight();
+    return RECT{g_cw - pad - std::max(270, g_cw * 3 / 8), g_ch - pad - h, g_cw - pad, g_ch - pad};
+}
+
 // the box (and the list when open): dark fill, a light frame, the highlighted row lighter
 void DrawMenu(HDC dc) {
     HBRUSH fill = CreateSolidBrush(RGB(24, 26, 24)), lit = CreateSolidBrush(RGB(70, 84, 72)),
@@ -375,9 +385,10 @@ void DrawMenu(HDC dc) {
     DrawTextW(dc, g_menu_open ? L"▼" : L"▲", -1, &t, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     if (!g_menu_open) {
         // beside it: the controller's button for it, and that both games take it
-        RECT hint{box.right + indent, box.top, g_cw, box.bottom};
+        RECT hint{box.right + indent, box.top, MapsBox().left - indent, box.bottom};
         SetTextColor(dc, RGB(190, 190, 190));
-        DrawTextW(dc, L"Y on a controller. Both games, next start", -1, &hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(dc, L"Y on a controller. Both games, next start", -1, &hint,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     } else {
         RECT all{box.left, MenuItem(0).top, box.right, MenuItem(kLanguageCount - 1).bottom};
         FillRect(dc, &all, fill);
@@ -523,6 +534,134 @@ void DrawUpdate(HDC dc) {
     DeleteObject(frame);
 }
 
+// --- Rainbow Six 3's maps in Black Arrow ------------------------------------------------------------------------
+// rs3_maps.cpp makes a second Black Arrow in assets, with the maps, from the player's two games; it is found before the
+// disc image. The box, M or Back (View) on a controller adds or removes it, after asking
+constexpr UINT kMapsDone = WM_APP + 2;  // the thread is through: wp 1 when the maps are in, else g_maps_error (empty: stopped)
+maps::Progress g_maps;
+std::thread g_maps_thread;  // joinable while they are being added
+std::wstring g_maps_error;
+bool g_asking = false;  // a message box is open: the controller answers it (PollPads)
+
+int Ask(const std::wstring& text, UINT type) {
+    bool was = g_asking;
+    g_asking = true;
+    int answer = MessageBoxW(g_hwnd, text.c_str(), L"Rainbow Six 3", type);
+    g_asking = was;
+    return answer;
+}
+
+std::wstring FromAnsi(const char* s) {
+    std::wstring w(size_t(MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, s, -1, w.data(), int(w.size()));
+    w.resize(w.size() - 1);
+    return w;
+}
+
+bool AddMaps(std::wstring& error) {
+    error.clear();
+    try {
+        return maps::Add({g_games[1].xbe_dir, g_games[1].iso}, {g_games[0].xbe_dir, g_games[0].iso}, g_assets, g_maps);
+    } catch (const std::exception& e) {
+        error = FromAnsi(e.what());
+        return false;
+    }
+}
+
+void StopMaps() {
+    g_maps.stop = true;
+    if (g_maps_thread.joinable()) g_maps_thread.join();
+}
+
+void MapsPressed() {
+    if (g_asking || !g_games[1].found) return;
+    if (g_maps_thread.joinable()) {
+        if (Ask(L"Stop adding the maps?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) g_maps.stop = true;
+        return;
+    }
+    if (maps::Added(g_assets)) {
+        if (Ask(L"Remove Rainbow Six 3's maps from Black Arrow?\n\nThis deletes the copy the launcher made:\n" +
+                    maps::Folder(g_assets).wstring() +
+                    L"\n\nYour own game files, saves and settings stay. The maps can be added again.",
+                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+            return;
+        try {
+            maps::Remove(g_assets);
+        } catch (const std::exception& e) {
+            Ask(FromAnsi(e.what()), MB_ICONERROR);
+        }
+        FindGames();
+        InvalidateRect(g_hwnd, nullptr, FALSE);
+        return;
+    }
+    if (!g_games[0].found) {
+        Ask(L"This adds Rainbow Six 3's maps to Black Arrow, and needs both games.\n\n"
+            L"Put Rainbow Six 3's disc image (.iso) in the assets folder and start the launcher again:\n" + g_assets.wstring(),
+            MB_ICONINFORMATION);
+        return;
+    }
+    if (Ask(L"Add Rainbow Six 3's 14 campaign maps to Black Arrow?\n\n"
+            L"They can be played in Terrorist Hunt and Practice Mission, in split screen too. This makes a copy of Black "
+            L"Arrow with the maps in the assets folder: about 3 GB, a few minutes on a slow drive. Your own game files are "
+            L"only read.",
+            MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    g_maps.done = 0, g_maps.total = 0, g_maps.stop = false;
+    g_maps_thread = std::thread([] {
+        bool added = AddMaps(g_maps_error);
+        PostMessageW(g_hwnd, kMapsDone, added, 0);
+    });
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+void MapsDone(bool added) {
+    g_maps_thread.join();
+    FindGames();
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+    if (!g_maps_error.empty()) Ask(L"The maps were not added.\n\n" + g_maps_error, MB_ICONERROR);
+    else if (added)
+        Ask(L"The maps are in Black Arrow. Choose Terrorist Hunt or Practice Mission there and pick one from the map list.",
+            MB_ICONINFORMATION);
+}
+
+// leaving or starting a game while the maps are being added: ask first
+bool MayLeave() {
+    if (g_asking) return false;
+    if (!g_maps_thread.joinable()) return true;
+    if (Ask(L"The maps are still being added. Stop?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return false;
+    StopMaps();
+    return true;
+}
+
+void DrawMaps(HDC dc) {
+    if (!g_games[1].found) return;
+    RECT box = MapsBox();
+    int indent = ItemHeight() / 3;
+    bool busy = g_maps_thread.joinable(), added = maps::Added(g_assets);
+    uint64_t total = g_maps.total, done = g_maps.done;
+    HBRUSH fill = CreateSolidBrush(RGB(24, 26, 24)), lit = CreateSolidBrush(RGB(70, 84, 72)),
+           frame = CreateSolidBrush(RGB(150, 160, 150));
+    FillRect(dc, &box, fill);
+    if (busy && total) {
+        RECT bar = box;
+        bar.right = bar.left + LONG((box.right - box.left) * std::min(done, total) / total);
+        FillRect(dc, &bar, lit);
+    }
+    FrameRect(dc, &box, frame);
+    SelectObject(dc, g_small);
+    RECT t = box;
+    t.left += indent;
+    t.right -= indent;
+    SetTextColor(dc, RGB(230, 230, 230));
+    DrawTextW(dc, busy ? L"Adding the maps..." : L"Rainbow Six 3 maps", -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    std::wstring state = !busy ? added ? L"✓ Added" : L"Add ›"
+                         : total ? std::to_wstring(done * 100 / total) + L"%" : L"";
+    DrawTextW(dc, state.c_str(), -1, &t, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    DeleteObject(fill);
+    DeleteObject(lit);
+    DeleteObject(frame);
+}
+
 // --- the window ----------------------------------------------------------------------------------------------
 
 // which half a point is in: 0 above the cut across the middle, 1 below
@@ -572,6 +711,7 @@ void Paint(HDC dc) {
         DrawTextW(mem, note.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK);
     }
     DrawMenu(mem);  // the language, bottom left
+    DrawMaps(mem);    // Rainbow Six 3's maps, bottom right
     DrawUpdate(mem);  // the version, or a newer release, top right
     BitBlt(dc, 0, 0, g_cw, g_ch, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
@@ -608,13 +748,15 @@ int LoadLast() {
 }
 
 void Launch(int k) {
+    if (g_asking) return;
     Game& g = g_games[k];
     if (!g.found) {
         std::wstring text = std::wstring(g.title) + L" was not found.\n\nPut its disc image (.iso) in the assets folder:\n" +
                             (g_assets.empty() ? (g_home / "assets").wstring() : g_assets.wstring());
-        MessageBoxW(g_hwnd, text.c_str(), L"Rainbow Six 3", MB_ICONINFORMATION);
+        Ask(text, MB_ICONINFORMATION);
         return;
     }
+    if (!MayLeave()) return;
     fs::path dir = g_home / g.name, exe = dir / (std::wstring(g.name) + L".exe");
     std::error_code ec;
     if (!fs::is_regular_file(exe, ec)) {
@@ -655,6 +797,16 @@ void PollPads() {
     }
     uint32_t pressed = now & ~held;
     held = now;
+    if (g_asking) {  // a message box has the pad: A is its default yes, B no
+        HWND box = GetLastActivePopup(g_hwnd);
+        if (box != g_hwnd && (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B))) {
+            bool yes = pressed & XINPUT_GAMEPAD_A;
+            int id = GetDlgItem(box, IDYES) ? yes ? IDYES : IDNO : IDOK;
+            if (!GetDlgItem(box, id)) id = IDCANCEL;  // a box with OK alone has it as cancel
+            PostMessageW(box, WM_COMMAND, WPARAM(id), 0);
+        }
+        return;
+    }
     constexpr uint32_t kUp = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_LEFT | kStickUp;
     constexpr uint32_t kDown = XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_RIGHT | kStickDown;
     if (g_menu_open) {  // the language list has the pad
@@ -667,9 +819,10 @@ void PollPads() {
     if (pressed & kUp) Pick(0);
     if (pressed & kDown) Pick(1);
     if ((pressed & XINPUT_GAMEPAD_X) && g_update_shown) OpenReleasePage();
+    if (pressed & XINPUT_GAMEPAD_BACK) return MapsPressed();
     if (pressed & XINPUT_GAMEPAD_Y) OpenMenu(true);
     else if (pressed & XINPUT_GAMEPAD_A) Launch(g_pick >= 0 ? g_pick : LoadLast());
-    else if (pressed & XINPUT_GAMEPAD_B) DestroyWindow(g_hwnd);
+    else if (pressed & XINPUT_GAMEPAD_B) SendMessageW(g_hwnd, WM_CLOSE, 0, 0);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -693,6 +846,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ULONGLONG now = GetTickCount64();
             if (Ease(float(now - last) / 1000)) InvalidateRect(hwnd, nullptr, FALSE);
             last = now;
+            static uint64_t shown = 0;  // the maps' progress
+            if (uint64_t total = g_maps.total; total && g_maps_thread.joinable() && g_maps.done * 100 / total != shown) {
+                shown = g_maps.done * 100 / total;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             PollPads();
             return 0;
         }
@@ -707,7 +865,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             // over the language box or the update box, or while the list is open, no game half lights up
             bool over_update = g_update_shown && InBox(UpdateBox(), x, y);
-            int half = g_menu_open || over_update || InBox(LanguageBox(), x, y) ? -1 : HalfAt(x, y);
+            bool over_maps = g_games[1].found && InBox(MapsBox(), x, y);
+            int half = g_menu_open || over_update || over_maps || InBox(LanguageBox(), x, y) ? -1 : HalfAt(x, y);
             if (half != g_hover || g_pick >= 0) {
                 g_hover = half;
                 g_pick = -1;
@@ -727,6 +886,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 else OpenMenu(false);
             } else if (g_update_shown && InBox(UpdateBox(), x, y)) {
                 OpenReleasePage();
+            } else if (g_games[1].found && InBox(MapsBox(), x, y)) {
+                MapsPressed();
             } else if (InBox(LanguageBox(), x, y)) {
                 OpenMenu(true);
             } else {
@@ -743,11 +904,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (wp == 'L') OpenMenu(true);
+            if (wp == 'M') MapsPressed();
             if (wp == 'U' && g_update_shown) OpenReleasePage();
             if (wp == VK_UP || wp == VK_LEFT) Pick(0);
             if (wp == VK_DOWN || wp == VK_RIGHT) Pick(1);
             if (wp == VK_RETURN || wp == VK_SPACE) Launch(Lit() >= 0 ? Lit() : LoadLast());
-            if (wp == VK_ESCAPE) DestroyWindow(hwnd);
+            if (wp == VK_ESCAPE) SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        case kMapsDone:
+            MapsDone(wp != 0);
+            return 0;
+        case WM_CLOSE:
+            if (MayLeave()) DestroyWindow(hwnd);
             return 0;
         case kUpdateFound:
             g_update_shown = true;
@@ -759,6 +927,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_DESTROY:
+            StopMaps();
             PostQuitMessage(0);
             return 0;
     }
@@ -776,6 +945,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     FindGames();
+    if (argc >= 3 && std::wstring(argv[1]) == L"--add-maps") {
+        std::wstring error;
+        bool added = g_games[0].found && g_games[1].found && AddMaps(error);
+        std::wofstream(argv[2]) << (added ? L"added" : error.empty() ? L"both games are needed" : error.c_str());
+        return added ? 0 : 1;
+    }
     for (Game& g : g_games)
         if (g.found && !LoadArt(g)) g.art.clear();
     if (argc >= 3 && std::wstring(argv[1]) == L"--dump") {

@@ -8,7 +8,7 @@ Black Arrow's own split screen is two players, one above the other. `src/game/sp
 - Each player's devices are under Input Devices in the F10 overlay's Controller tab. Set as many players as there are devices: a round with a player whose controller is missing opens with the game's "controller disconnected" message.
 - Players 1 and 2 choose sides and gear as before. The gear page then comes back for players 3 and 4.
 
-The camera that follows the living player after a death, and the first person weapon in split screen, are changes to the game's scripts, which this repository cannot hold. `tools/patch_split_scripts.py` makes them from your own copy of the game.
+A dead player's camera follows a living one from behind, and each player sees their weapon in first person: the original does neither in split screen.
 
 ## State
 
@@ -41,7 +41,7 @@ The game lays its split screen HUD out on the whole 640x480 picture, each player
 | `0x2AEC60`, `0x384150`, `0x384300`, `0x2D9E20` | Night and thermal vision and motion blur are kept for "player 1" and "not player 1". Players 2 to 4 each get their own, put in place as it is used. |
 | `0x58FEBC` | Two saved render modes. Players 3 and 4 read past them, which gave a white picture. |
 | `0x21B66C` | The debriefing listed two. |
-| `Scripts()` | Changes to the loaded scripts: names and icons, when the mission is lost, whom the dead watch. All are put back when split screen ends (`0x29F610`). |
+| `Scripts()` | Changes to the loaded scripts: the spectator camera (`Spectate`) and first person weapons (`ShowWeapons`), for two players too, names and icons, when the mission is lost, whom the dead watch. All are put back when split screen ends (`0x29F610`). |
 
 A script change must end on a whole statement: the game also reads scripts from end to end, jumps or not, and stops with "Bad expr token" while loading.
 

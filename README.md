@@ -73,10 +73,11 @@ Both games have the same features unless one is named.
 - **Split Screen** - Two players' views one above the other, as on the Xbox, or side by side.
 - **Input Devices** - Choose each player's devices in the Controller tab: a controller, the keyboard and mouse, or both.
 - The mouse turns only the keyboard player's view, the prompts show keys for the keyboard player and buttons for the other, and the loadout works with the mouse in the keyboard player's half.
-- **Spectator Camera and First Person Weapons** - A script (`games/BlackArrow/tools/patch_split_scripts.py`) changes your own copy of the game so that a dead player watches the living one, and each player sees their weapon. More in [split_screen.md](games/BlackArrow/docs/split_screen.md).
+- **Spectator Camera** - A dead player watches a living one from behind.
+- **First Person Weapons** - Each player sees their weapon, which the original leaves out in split screen.
 
 ### Rainbow Six 3's Maps in Black Arrow
-- A script (`games/BlackArrow/tools/port_rs3_maps.py`) adds Rainbow Six 3's fourteen campaign maps to Black Arrow, from your own copies of both games. More in [rs3_maps.md](games/BlackArrow/docs/rs3_maps.md).
+- **Rainbow Six 3 maps** in the launcher's bottom right corner adds Rainbow Six 3's fourteen campaign maps to Black Arrow, for Terrorist Hunt and Practice Mission, in split screen too. It needs both games in the `assets` folder and about 3 GB for a copy of Black Arrow with the maps. The same button removes them again.
 
 ### Textures
 Set in `settings.toml` (`custom_textures`, `dump_textures`, `texture_dump_format`).
