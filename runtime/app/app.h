@@ -64,6 +64,14 @@ struct Settings {
     // the game's own aim help: this game's Auto Sighting option (GameInfo::aim_assist). Off by default: in Rainbow Six
     // 3 and Black Arrow it applies to the keyboard and mouse only, a controller keeps it as on the Xbox (user, 2026-12-17)
     bool aim_assist = false;
+    bool pad_aim_assist = true;  // the same help for a controller, on its own (GameInfo::pad_aim_assist_hint): on as on the Xbox
+    // its parts, each on its own (user, 2026-12-22): the turn slowed over an enemy, the view following one while
+    // strafing, the shots to the head; and how strong the first two are, percent of the Xbox's
+    bool pad_aim_slow = true, pad_aim_follow = true, pad_aim_head = true;
+    uint32_t pad_aim_strength = 100;
+    // the sticks' dead zones, percent of a full push (GameInfo::pad_dead_zone; user, 2026-12-22). 0: the game's own, which
+    // differs between games sharing the file (Rainbow Six 3 40, Black Arrow 35)
+    uint32_t pad_left_zone = 0, pad_right_zone = 0;
     bool acquisition_icon = true;  // the game's marker over a target: this game's Acquisition Icon option (GameInfo::aim_assist)
     bool auto_zoom = true;   // the game's zoom onto a target shown, with aim assist on or off (GameInfo::aim_assist)
     // with auto_zoom: the mouse's turn slowed by the zoom onto a target, zoom_sensitivity_percent of the way to keeping
@@ -131,6 +139,9 @@ std::filesystem::path ExeDir();
 // the launcher's folder when GameInfo::launcher is in the folder above this exe, else ExeDir: the compiler and the
 // settings file
 std::filesystem::path SharedDir();
+// GameInfo::settings, one file for all of a launcher's games: in SharedDir, or, for a build run from its project
+// (games\<Name>\out\build\release), in the launcher's own project folder beside the games'
+std::filesystem::path SettingsFile();
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
 // image (.iso), which it mounts as D:; false after telling the player what is missing
 struct GameFiles {
@@ -210,6 +221,9 @@ struct GameInfo {
     uint32_t title_id = 0;
     const wchar_t* splash;       // .bmp or .png beside the exe
     const wchar_t* missing;      // message when neither the game files nor a disc image are found
+    // the release this build was made from, by the name a player finds it under: the warning about another release
+    // names it; null names none
+    const wchar_t* release = nullptr;
     std::vector<std::pair<const char*, const char*>> images;  // xbe file name, executable name
     std::vector<Option> options;
     // the game's horizontal field of view in degrees, for the overlay's Field of View; 0: the game has no such
@@ -306,6 +320,12 @@ struct GameInfo {
     // its toggle's name and hint (nullptr: GR2's Auto-Sighting), and whether the Target Zoom options follow it
     const char* aim_assist_name = nullptr;
     const char* aim_assist_hint = nullptr;
+    // the game's hooks tell a controller's aim help apart (Settings::pad_aim_assist): the Controller tab's toggle is
+    // that one, with this hint. Null: both tabs show the one setting
+    const char* pad_aim_assist_hint = nullptr;
+    // the game's own dead zone on each stick axis, a share of a full push (it stretches the rest over the full range):
+    // the Controller tab shows a dead zone for each stick, laid over it (core/dead_zone.h). 0: none shown, sticks as they are
+    float pad_dead_zone = 0;
     bool aim_assist_zoom = true;
     bool movement_modes = false;  // the game side honours Settings::sprint_mode: the overlay offers it
     bool walk_speeds = false;  // the game side honours Settings::walk_speed_mode (the wheel's steps): the overlay offers it

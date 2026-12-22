@@ -2,7 +2,7 @@
 // PadTarget::Game) and set the left stick themselves here; mouse.cpp sets the pawn's walking speeds each update.
 //
 // How the game moves (measured in training 2026-12-06, the pawn's and controller's variables by name):
-// - the stick per axis: under m_fDeadZone 0.40 (xboxdynamic.umd) an axis is 0; past it aForward / aStrafe grow from 0
+// - the stick per axis: under m_fDeadZone (0.40 in Rainbow Six 3, 0.35 here) an axis is 0; past it aForward / aStrafe grow from 0
 // - the pawn's GroundSpeed caps its Velocity (always equal while moving). Walking, the game sets it each frame to
 //   m_fWalkingSpeed (250; crouched m_fCrouchedWalkingSpeed 125) times a step of the stick: 0.45 x0.5, 0.50 x0.6,
 //   0.55-0.60 x0.7, 0.65-0.70 x0.8, 0.75-0.80 x0.9, 0.85-0.90 x1.0

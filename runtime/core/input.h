@@ -71,6 +71,7 @@ void ReleaseAll();  // focus lost: nothing held
 bool TakeMouse(float& dx, float& dy);
 // the game side says a game menu has the input: the cursor is free and the mouse does not look
 void SetGameMenu(bool menu);
+bool InGameMenu();  // as last set
 // a game menu, for the game side's cursor: Pad::buttons bits held on port 0 for ms (a step of the selection), and
 // whether a left click presses A now (false while the cursor is off the menu's items)
 void PressMenuButtons(uint16_t buttons, uint32_t ms);

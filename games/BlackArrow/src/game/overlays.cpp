@@ -83,6 +83,11 @@ void AddOverlayMakers() {
     AddMaker(0xceb1900a228b2a76ull, "@scope16x10/ceb1900a228b2a76_scope_16x10.png", Scope<16, 10>);
     AddMaker(0xceb1900a228b2a76ull, "@scope21x9/ceb1900a228b2a76_scope_21x9.png", Scope<64, 27>);
     AddMaker(0xceb1900a228b2a76ull, "@scope32x9/ceb1900a228b2a76_scope_32x9.png", Scope<32, 9>);
+    // split screen's views (2026-12-22), twice as wide for their height: 4:3, 16:10, 21:9 and 32:9 frames (16:9: 32x9)
+    AddMaker(0xceb1900a228b2a76ull, "@scope8x3/ceb1900a228b2a76_scope_8x3.png", Scope<8, 3>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope16x5/ceb1900a228b2a76_scope_16x5.png", Scope<16, 5>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope42x9/ceb1900a228b2a76_scope_42x9.png", Scope<128, 27>);
+    AddMaker(0xceb1900a228b2a76ull, "@scope64x9/ceb1900a228b2a76_scope_64x9.png", Scope<64, 9>);
     // the P90's reflex sight (2026-12-11; user: stretched on wide frames): one full screen picture too, texture
     // 16942746d0aceac8 at clip -1..1 (F9 2d trace, only with the sight up). Its copy (256x512) is laid out as the
     // scope's: the housing's left half, the window's edge at its right edge, drawn mirrored for the right. So the same
@@ -91,6 +96,10 @@ void AddOverlayMakers() {
     AddMaker(0x16942746d0aceac8ull, "@scope16x10/16942746d0aceac8_reflex_16x10.png", Reflex<16, 10>);
     AddMaker(0x16942746d0aceac8ull, "@scope21x9/16942746d0aceac8_reflex_21x9.png", Reflex<64, 27>);
     AddMaker(0x16942746d0aceac8ull, "@scope32x9/16942746d0aceac8_reflex_32x9.png", Reflex<32, 9>);
+    AddMaker(0x16942746d0aceac8ull, "@scope8x3/16942746d0aceac8_reflex_8x3.png", Reflex<8, 3>);
+    AddMaker(0x16942746d0aceac8ull, "@scope16x5/16942746d0aceac8_reflex_16x5.png", Reflex<16, 5>);
+    AddMaker(0x16942746d0aceac8ull, "@scope42x9/16942746d0aceac8_reflex_42x9.png", Reflex<128, 27>);
+    AddMaker(0x16942746d0aceac8ull, "@scope64x9/16942746d0aceac8_reflex_64x9.png", Reflex<64, 9>);
     // the other weapons' optics (2026-12-11; user F9 with each up: one full screen picture each at clip -1..1, absent
     // in a plain frame; the first three copied first: the scope's half layout): made as the reflex sight
     for (uint64_t key : {0xac93ae5287b9a8b2ull, 0x787177436bad0df5ull, 0x8a5bfb3d36ff4f9cull, 0x2b88139611015181ull,
@@ -98,7 +107,7 @@ void AddOverlayMakers() {
         static std::vector<std::string> files;  // AddMaker keeps the pointers
         char hex[17];
         std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)key);
-        files.reserve(20);
+        files.reserve(40);
         files.push_back(std::string("@scope16x9/") + hex + "_optic_16x9.png");
         AddMaker(key, files.back().c_str(), Reflex<16, 9>);
         files.push_back(std::string("@scope16x10/") + hex + "_optic_16x10.png");
@@ -107,6 +116,14 @@ void AddOverlayMakers() {
         AddMaker(key, files.back().c_str(), Reflex<64, 27>);
         files.push_back(std::string("@scope32x9/") + hex + "_optic_32x9.png");
         AddMaker(key, files.back().c_str(), Reflex<32, 9>);
+        files.push_back(std::string("@scope8x3/") + hex + "_optic_8x3.png");
+        AddMaker(key, files.back().c_str(), Reflex<8, 3>);
+        files.push_back(std::string("@scope16x5/") + hex + "_optic_16x5.png");
+        AddMaker(key, files.back().c_str(), Reflex<16, 5>);
+        files.push_back(std::string("@scope42x9/") + hex + "_optic_42x9.png");
+        AddMaker(key, files.back().c_str(), Reflex<128, 27>);
+        files.push_back(std::string("@scope64x9/") + hex + "_optic_64x9.png");
+        AddMaker(key, files.back().c_str(), Reflex<64, 9>);
     }
 }
 
@@ -114,7 +131,8 @@ void AddOverlayMakers() {
 const char* ScopeGroup(bool wide, float aspect) {
     if (!wide) return nullptr;
     const struct { float a; const char* g; } shapes[] = {
-        {16.0f / 10, "scope16x10"}, {16.0f / 9, "scope16x9"}, {64.0f / 27, "scope21x9"}, {32.0f / 9, "scope32x9"}};
+        {16.0f / 10, "scope16x10"}, {16.0f / 9, "scope16x9"}, {64.0f / 27, "scope21x9"}, {32.0f / 9, "scope32x9"},
+        {8.0f / 3, "scope8x3"}, {16.0f / 5, "scope16x5"}, {128.0f / 27, "scope42x9"}, {64.0f / 9, "scope64x9"}};
     const char* best = shapes[1].g;
     float d = 1e9f;
     for (const auto& s : shapes)

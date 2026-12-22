@@ -1,3 +1,5 @@
 # the release staging folder and zips: built by release.ps1
 /out/
 *.zip
+# the dev builds' settings, one file for both games (app::SettingsFile)
+/settings.toml
