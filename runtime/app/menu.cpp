@@ -442,6 +442,12 @@ void DrawRecomp() {
            "The game and its sound wait while the window is in the background or minimized.");
     if (kGame.skip_intros)
         Toggle("Skip Intros", s.skip_intros, "The logo and rating movies at start up. Takes effect the next start.");
+    if (kGame.split_players)
+        Cycle("Split Screen Players", s.split_players, {{2, "2"}, {3, "3"}, {4, "4"}},
+              "How many play in split screen, from the next round on. Three or four get a quarter of the screen each; choose their controllers under Input Devices.");
+    if (kGame.split_layout)
+        Cycle("Split Screen", s.split_layout, {{kSplitStacked, "Top and Bottom"}, {kSplitSide, "Side by Side"}},
+              "How a split screen game divides the picture between its two players.");
     if (kGame.persistent_bodies)
         Cycle("Persistent Bodies", s.persistent_bodies,
               {{0, "Off (Original)"}, {32, "32"}, {64, "64"}, {128, "128"}, {kBodiesAll, "All"}},
@@ -622,6 +628,8 @@ void ResetTab() {
         s.aspect = d.aspect;
         s.hud_width = d.hud_width;
         s.team_panel = d.team_panel;
+        s.split_layout = d.split_layout;
+        s.split_players = d.split_players;
         s.fov = d.fov;
         s.fps_cap = d.fps_cap;
         s.vsync = d.vsync;

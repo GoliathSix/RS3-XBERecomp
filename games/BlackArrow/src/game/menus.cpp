@@ -208,19 +208,20 @@ uint32_t SplitPage(uint8_t* base, int player) {
         uint64_t now = GetTickCount64();
         if (now - tried < 2000) return 0;  // a scan at most every 2 seconds while not found
         tried = now;
+        // 4 KB page by page: a freed page inside a larger block that is otherwise there crashed the game (2026-12-21).
         // the page P_SplitMain_P1 itself first (its vtable, then its name), then a word pointing at it
         uint32_t main1 = 0;
-        for (uint32_t blk = 0x10000; blk < 0x8000000 && !main1; blk += 0x10000) {
-            if (!Readable(blk, 0x10000)) continue;
-            for (uint32_t a = blk; a + 0x48 < blk + 0x10000; a += 4)
+        for (uint32_t blk = 0x10000; blk < 0x8000000 && !main1; blk += 0x1000) {
+            if (!Readable(blk, 0x1000)) continue;
+            for (uint32_t a = blk; a < blk + 0x1000; a += 4)
                 if (X86_MEM32(a) == kPageVtable && page_named(a, "P_SplitMain_P1")) {
                     main1 = a;
                     break;
                 }
         }
-        for (uint32_t blk = 0x10000; main1 && blk < 0x8000000 && !table; blk += 0x10000) {
-            if (!Readable(blk, 0x10000)) continue;
-            for (uint32_t a = blk; a + 0x18 < blk + 0x10000; a += 4)
+        for (uint32_t blk = 0x10000; main1 && blk < 0x8000000 && !table; blk += 0x1000) {
+            if (!Readable(blk, 0x1000)) continue;
+            for (uint32_t a = blk; a + 0x18 <= blk + 0x1000 || (a < blk + 0x1000 && Readable(a, 0x18)); a += 4)
                 if (X86_MEM32(a + 8) == main1 && page_named(X86_MEM32(a + 0xC), "P_SplitMain_P2") &&
                     page_named(X86_MEM32(a + 0x10), "P_SplitGear_P1") && page_named(X86_MEM32(a + 0x14), "P_SplitGear_P2")) {
                     table = a;

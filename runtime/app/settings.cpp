@@ -129,6 +129,8 @@ void Load() {
     s.aspect = std::min(t["aspect"].value_or(s.aspect), kAspect32x9);
     s.hud_width = std::min(t["hud_width"].value_or(s.hud_width), kHud16x9);
     s.team_panel = std::min(t["team_panel"].value_or(s.team_panel), kTeamJoined);
+    s.split_players = std::clamp(t["split_players"].value_or(s.split_players), 2u, 4u);
+    s.split_layout = std::min(t["split_layout"].value_or(s.split_layout), kSplitSide);
     s.fov = std::min(t["fov"].value_or(s.fov), 150u);
     s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
     s.vsync = t["vsync"].value_or(s.vsync);
@@ -206,6 +208,8 @@ toml::table Table() {
                   {"aspect", int64_t(s.aspect)},
                   {"hud_width", int64_t(s.hud_width)},
                   {"team_panel", int64_t(s.team_panel)},
+                  {"split_layout", int64_t(s.split_layout)},
+                  {"split_players", int64_t(s.split_players)},
                   {"fov", int64_t(s.fov)},
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},

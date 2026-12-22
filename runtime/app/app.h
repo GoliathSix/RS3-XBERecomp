@@ -23,6 +23,8 @@ inline constexpr uint32_t kAspectAuto = 0, kAspect4x3 = 1, kAspect16x9 = 2, kAsp
 inline constexpr uint32_t kHudEdges = 0, kHud16x9 = 1;
 // team_panel: centred with its edge under the player's panel trimmed, or joined to that panel at the left as on 4:3
 inline constexpr uint32_t kTeamCentred = 0, kTeamJoined = 1;
+// split_layout: split screen's views one above the other as on the Xbox, or side by side
+inline constexpr uint32_t kSplitStacked = 0, kSplitSide = 1;
 // GameInfo::canvas_place's answers
 inline constexpr int kPlaceNone = 0, kPlaceLeft = 1, kPlaceCentre = 2, kPlaceRight = 3;
 // what a console controller port has plugged in (Settings::players, the overlay's Input Devices): the keyboard and
@@ -42,6 +44,8 @@ struct Settings {
     uint32_t aspect = 0;             // kAspectAuto, kAspect4x3, kAspect16x9, kAspect16x10, kAspect21x9 or kAspect32x9
     uint32_t hud_width = kHudEdges;  // kHudEdges: at the frame's sides; kHud16x9: within a 16:9 area in the middle
     uint32_t team_panel = kTeamCentred;  // Rainbow Six 3's team panel on a wide frame (GameInfo::team_panel)
+    uint32_t split_layout = kSplitStacked;  // split screen's views (GameInfo::split_layout)
+    uint32_t split_players = 2;             // split screen's players, 2 to 4: more than two get a quarter each (GameInfo::split_players)
     uint32_t fov = 0;                // horizontal degrees on a 4:3 frame, 0 the game's own (GameInfo::fov)
     uint32_t fps_cap = kFpsCapRefresh;  // 0 unlimited, kFpsCapRefresh the monitor's refresh rate (the default)
     bool vsync = true;
@@ -269,6 +273,8 @@ struct GameInfo {
     // unread). Rainbow Six 3's crosshair kept on the aim under Free Look (2026-12-10)
     bool (*canvas_shift)(uint64_t texture, const float box[4], float* dx, float* dy) = nullptr;
     bool team_panel = false;  // the game honours Settings::team_panel: the overlay offers it
+    bool split_players = false;  // the game honours Settings::split_players: the overlay offers it
+    bool split_layout = false;   // the game honours Settings::split_layout: the overlay offers it
     bool skip_intros = false;  // the game's hooks skip its boot movies with Settings::skip_intros: the overlay offers it
     // the F10 overlay's colour: its olive tones turned to this hue in degrees (210 a blue), their lightness and
     // greyness kept; below 0 the olive as it is
@@ -370,6 +376,9 @@ struct GameInfo {
     void (*ui)(double fps);        // each frame inside the ImGui frame, UiLock held
     void (*pad)(int port, input::Pad& pad);  // a polled pad before the game gets it
     void (*rumble)(int port, uint16_t& left, uint16_t& right);
+    // the players' views are on screen, each with its own icons; null or false: one view, and any player's controller
+    // switches the icons to the controller's
+    bool (*split_screen)();
     // a draw of a texture the pack replaces (its group on): true draws the replacement, false the game's own. box is
     // the draw's place on the game's 4:3 canvas (clip space, y up; screen2d::CanvasBox), boxed false when unknown.
     // Split screen's button icons: the keyboard's sheet for the keyboard player's prompts only (Ghost Recon 2).

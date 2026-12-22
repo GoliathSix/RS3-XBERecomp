@@ -857,7 +857,11 @@ bool OrthoBox(const State& s, const Assembled& a, float box[4]) {
 }
 float TagPivot() { return g_tag_pivot; }
 
+static uint32_t g_canvas_viewport[4] = {0, 0, 640, 480};
+const uint32_t* CanvasViewport() { return g_canvas_viewport; }
 bool CanvasBox(const State& s, const Assembled& a, float box[4]) {
+    g_canvas_viewport[0] = s.viewport.x, g_canvas_viewport[1] = s.viewport.y;
+    g_canvas_viewport[2] = s.viewport.w, g_canvas_viewport[3] = s.viewport.h;
     // a fixed function draw (Rainbow Six 3 and Black Arrow's HUD): its orthographic box (split screen's key icons per
     // player needed it; Black Arrow, 2026-12-14)
     if (!s.vs || s.vs->program.empty()) return OrthoBox(s, a, box);

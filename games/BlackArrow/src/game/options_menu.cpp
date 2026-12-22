@@ -256,6 +256,11 @@ std::vector<Section> BuildSections() {
     Section general{"GENERAL", {}};
     general.rows.push_back(Toggle("PAUSE ON FOCUS LOSS", &Settings::pause_on_focus_loss));
     if (g.skip_intros) general.rows.push_back(Toggle("SKIP INTROS", &Settings::skip_intros));
+    if (g.split_players)
+        general.rows.push_back(Cycle("SPLIT SCREEN PLAYERS", &Settings::split_players, {{2, "2"}, {3, "3"}, {4, "4"}}));
+    if (g.split_layout)
+        general.rows.push_back(Cycle("SPLIT SCREEN", &Settings::split_layout,
+                                     {{app::kSplitStacked, "TOP AND BOTTOM"}, {app::kSplitSide, "SIDE BY SIDE"}}));
     if (g.persistent_bodies)
         general.rows.push_back(Cycle("PERSISTENT BODIES", &Settings::persistent_bodies,
                                      {{0, "OFF (ORIGINAL)"}, {32, "32"}, {64, "64"}, {128, "128"}, {app::kBodiesAll, "ALL"}}));

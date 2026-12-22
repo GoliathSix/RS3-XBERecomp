@@ -14,6 +14,7 @@ void MovementPad(int port, input::Pad& pad);
 void KeyboardQuads(float* v, uint32_t count, uint32_t floats, int uv, const uint32_t* idx, uint32_t nidx, const float m[16]);
 int TeamPanelPlace(const float box[4], float* x);  // team_panel.cpp
 bool CrosshairShift(uint64_t texture, const float box[4], float* dx, float* dy);  // freelook.cpp
+bool SplitScreen();  // freelook.cpp
 bool KeyIconSwap(uint64_t key, const float box[4], bool boxed);  // key_icons.cpp: split screen's icons per player
 void GameUi(double fps);  // inventory.cpp
 uint32_t InventoryExtra2d(const uint8_t* vertices, uint32_t count, uint32_t stride, uint8_t* out, uint32_t max);  // inventory.cpp
@@ -110,6 +111,8 @@ const app::GameInfo app::kGame = {
     .canvas_place = TeamPanelPlace,       // team_panel.cpp: the team panel centred or joined (Settings::team_panel)
     .canvas_shift = CrosshairShift,       // freelook.cpp: the crosshair kept on the aim under Free Look
     .team_panel = true,
+    .split_players = true,                // split_players.cpp: two, three or four players (Settings::split_players)
+    .split_layout = true,                 // split_layout.cpp: top and bottom, or side by side (Settings::split_layout)
     .skip_intros = true,                  // hooks.cpp skips the boot movies with Settings::skip_intros
     .overlay_hue = 32,                    // the F10 overlay amber, like the title's gold (GR2's olive otherwise)
     .ambient_occlusion = true,            // ao.cpp: placed between the level's solid and see-through passes
@@ -190,7 +193,7 @@ const app::GameInfo app::kGame = {
     .walk_speeds = true,                  // movement.cpp: Advanced, the scroll wheel steps the walking speed
     .walk_speeds_hint = "Simple: W A S D walk at one speed. Advanced: the scroll wheel steps the walking speed (125 to 250); beside a door it opens and closes the door instead.",
     .input_devices = true,                // split screen: the overlay's Input Devices, as Ghost Recon 2
-    .input_players = 2,                   // the game's split screen is 2 players (user, 2026-12-14)
+    .input_players = 4,                   // the game's split screen is 2 players, up to 4 with split_players.cpp
     .sprint_name = "Run",
     .lean_modes = true,                   // mouse.cpp / movement.cpp: Lean, Hold or Toggle (default Toggle, the game's)
     .aim_modes = false,                   // the zoom stays the game's own steps
@@ -224,6 +227,7 @@ const app::GameInfo app::kGame = {
     .ui = GameUi,                         // firemode.cpp: the fire mode under the crosshair
     .pad = MovementPad,                   // movement.cpp: the movement keys on the left stick
     .rumble = nullptr,                    // changes a rumble before it is set
+    .split_screen = SplitScreen,          // freelook.cpp: both players' views drawn now
     .texture_swap = KeyIconSwap,          // key_icons.cpp: split screen, the keyboard icons on its player's view only
     .issues = L"https://github.com/PepperBelly01/RS3-XBERecomp/issues/new",  // opened after a bug report (F10, a crash)
     .network_link = false,                // no network play in this port: the game greys System Link itself (0x1F288E)

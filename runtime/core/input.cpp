@@ -153,13 +153,15 @@ std::string SlotName(int slot) {
 Pad Poll(int port) {
     app::PlayerDevices dev = DevicesOf(port);
     Pad p;
+    bool split = app::kGame.split_screen && app::kGame.split_screen();
     {
         std::lock_guard lock(g_lock);
         UpdatePads();
         // only the keyboard's own port's controller (or any, with the keyboard on none) switches between the keyboard's
-        // and the controller's icons: another player's controller left them flickering in split screen
+        // and the controller's icons: another player's controller left them flickering in split screen. Outside split
+        // screen any does: with the keyboard given to player 2, player 1's controller never got its icons
         int keys = KeyboardPort();
-        p = ReadSlot(dev.pad, keys < 0 || keys == port);
+        p = ReadSlot(dev.pad, !split || keys < 0 || keys == port);
     }
     MergeKeyboard(port, p);  // only on the keyboard's port (KeyboardPort)
     if (app::kGame.pad) app::kGame.pad(port, p);
